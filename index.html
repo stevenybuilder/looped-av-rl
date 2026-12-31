@@ -1,0 +1,559 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Looped vs. Untied Planning Transformers for Closed-Loop Autonomous Driving</title>
+<meta name="description" content="Iso-FLOP (3-seed), Iso-Parameter (2-seed/1-seed), dynamic-looping, optimizer, data-efficiency, roofline, and paired native closed-loop RL study of weight-tied iterative looping vs. untied depth on official nuPlan and interPlan benchmarks.">
+<link rel="icon" href="data:,">
+<style>
+:root{color-scheme:light;--ink:#1c2127;--text:#333b45;--muted:#5d6672;--rule:#dfe3e8;--tint:#f5f7f9;--link:#1a58a8;
+ --nav-h:0px;--accent:#1a58a8;--grid:#e6e9ed;--axis:#8f98a3;--s-ours:#257de0;--s-other:#7f8995;--s-alt:#b98a45;--s-neg:#c0483e;--s-ok:#257d5a;--s-purp:#6d4bb8;
+ --serif:"Iowan Old Style",Charter,Palatino,"Palatino Linotype",Georgia,serif;
+ --head:Palatino,"Palatino Linotype","Book Antiqua","Iowan Old Style",Georgia,serif;
+ --mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:calc(var(--nav-h) + 24px);-webkit-text-size-adjust:100%}
+body{margin:0;background:#fff linear-gradient(#f6f7fa 20rem,#fff 34rem) no-repeat;color:var(--text);font:18px/1.58 var(--serif)}
+a{color:var(--link);text-underline-offset:3px;text-decoration-thickness:1px}
+a:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:4px}
+.page{max-width:928px;margin:0 auto;padding:56px 24px 80px}
+.toc ul{list-style:none;margin:0;padding:0}.toc a{display:block;color:var(--text);text-decoration:none}.toc a:hover{color:var(--accent)}.toc .top{font-weight:700;color:var(--ink)}
+header{text-align:center;font-family:var(--head);color:var(--ink)}
+h1{font-size:clamp(24px,5.6vw,46px);line-height:1.12;letter-spacing:-.022em;color:var(--ink);margin:0;text-wrap:balance}
+h1 span{display:block}h1 em{font-style:normal;color:var(--s-ours)}
+.by{margin:22px 0 0;font-size:20px;line-height:1.45}
+.aff{margin:6px 0 0;font-size:17px;color:var(--muted)}
+.tldr{margin:30px 0 0;border:1px solid #dfe3eb;border-radius:14px;padding:22px 26px;background:#fff;box-shadow:0 6px 22px rgba(25,35,55,.04);font:17px/1.56 var(--serif);text-align:left}
+.tldr p{margin:0 0 11px}.tldr p:last-child{margin:0}.tldr .label{color:var(--accent);font-family:var(--head);font-weight:700}
+b,strong{color:var(--ink)}
+code{font:14px/1.4 var(--mono);background:var(--tint);padding:1px 5px;border-radius:4px;color:var(--ink)}
+.group{margin-top:64px;padding-top:46px;border-top:2px solid var(--ink)}.group.first{margin-top:42px;padding-top:0;border-top:0}
+h2{font:700 32px/1.15 var(--head);color:var(--ink);margin:0 0 16px;letter-spacing:-.012em}
+h3{font:700 23px/1.22 var(--head);color:var(--ink);margin:34px 0 10px}
+p{margin:0 0 14px;text-wrap:pretty}
+ul{margin:0 0 14px;padding-left:22px}
+li{margin:0 0 8px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin:26px 0 6px}
+.stat{border:1px solid var(--rule);border-radius:12px;padding:16px 16px 14px;background:#fff;text-align:left}
+.stat b{display:block;font:700 32px/1.05 var(--head);color:var(--ink);font-variant-numeric:lining-nums tabular-nums}
+.stat b.blue{color:var(--s-ours)}.stat b.red{color:var(--s-neg)}.stat b.green{color:var(--s-ok)}
+.stat span{display:block;margin-top:6px;font-size:14px;line-height:1.36;color:var(--muted)}
+figure{margin:26px 0 0}
+figure svg{display:block;width:100%;height:auto;background:#fff;border:1px solid var(--rule);border-radius:10px}
+figcaption{margin:10px auto 0;font-size:15px;line-height:1.48;color:var(--muted);text-align:center;max-width:56em}
+.table-wrap{overflow-x:auto;margin:18px 0 8px}
+table{width:100%;border-collapse:collapse;font-size:15px;line-height:1.35;font-variant-numeric:lining-nums tabular-nums}
+th,td{padding:8px 9px;border-bottom:1px solid var(--rule);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left;white-space:normal}
+thead th{border-bottom:2px solid var(--ink);color:var(--ink);font-family:var(--head);font-weight:700;background:#fafbfc}
+tr.hi td{background:#f2f7fd;font-weight:700;color:var(--ink)}
+tr.ext td{background:#f9f8f4}
+tr.neg td{background:#fdf5f4}
+.callout{border-left:4px solid var(--accent);background:var(--tint);padding:14px 18px;border-radius:0 8px 8px 0;margin:18px 0;font-size:16px}
+.callout.warn{border-left-color:var(--s-neg);background:#fdf5f4}
+.callout.ok{border-left-color:var(--s-ok);background:#f2faf6}
+details{margin:18px 0;border:1px solid var(--rule);border-radius:10px;padding:12px 16px;background:#fafbfc}
+summary{cursor:pointer;font-family:var(--head);font-weight:700;color:var(--ink)}
+pre{overflow-x:auto;font:13px/1.45 var(--mono);background:#fff;border:1px solid var(--rule);border-radius:6px;padding:12px;margin:10px 0 0}
+.foot{margin-top:56px;padding-top:20px;border-top:1px solid var(--rule);font-size:15px;color:var(--muted)}
+@media(min-width:1180px){
+ .toc{position:fixed;left:24px;top:56px;width:218px;max-height:calc(100vh - 80px);overflow-y:auto;font-size:15px;line-height:1.35}
+ .toc>ul>li+li{margin-top:12px}.toc .top{padding:2px 0;font-size:15.5px}
+ .toc ul ul a{padding:4px 0 4px 12px;font-size:14px;border-left:2px solid var(--rule)}
+ .page{margin-left:max(250px,calc(50% - 464px))}
+}
+@media(max-width:1179.98px){.toc{display:none}}
+@media(max-width:740px){.stats{grid-template-columns:1fr 1fr}}
+</style>
+</head>
+<body>
+<nav class="toc" aria-label="Contents">
+  <ul>
+    <li><a class="top" href="#summary">Summary</a></li>
+    <li><a class="top" href="#protocol">1. Iso-FLOP Protocol</a>
+      <ul>
+        <li><a href="#arch">Architecture &amp; Exact FLOPs</a></li>
+        <li><a href="#calibration">Phase G&rarr;H Calibration</a></li>
+      </ul>
+    </li>
+    <li><a class="top" href="#results">2. Official Benchmarks</a>
+      <ul>
+        <li><a href="#scoreboard">Scoreboard</a></li>
+        <li><a href="#contrasts">Paired Log-Clustered CIs</a></li>
+      </ul>
+    </li>
+    <li><a class="top" href="#dynamic">3. Dynamic Looping</a>
+      <ul>
+        <li><a href="#depth-curves">Depth Scaling &amp; K=8 Drop</a></li>
+        <li><a href="#adaptive">Adaptive-IsoFLOP Budget</a></li>
+      </ul>
+    </li>
+    <li><a class="top" href="#efficiency">4. Muon, Data &amp; Roofline</a>
+      <ul>
+        <li><a href="#muon">HybridMuonAdamW</a></li>
+        <li><a href="#data-eff">10%/30%/100% Curve</a></li>
+        <li><a href="#roofline">Analytical Roofline Telemetry</a></li>
+      </ul>
+    </li>
+    <li><a class="top" href="#rl">5. Stage-2B Native RL</a></li>
+    <li><a href="#provenance">6. Caveats &amp; Receipts</a></li>
+  </ul>
+</nav>
+
+<main class="page">
+<header id="summary">
+  <h1><span><em>Looped</em> vs. Untied Planning Transformers</span><span>for Closed-Loop Autonomous Driving</span></h1>
+  <p class="by">Steven Yang</p>
+  <p class="aff">Iso-FLOP (3-Seed), Iso-Parameter (2-Seed / 1-Seed), Dynamic-Looping, Optimizer, Data-Efficiency, Roofline &amp; Native Closed-Loop RL Study on Official <code>nuPlan</code> &amp; <code>mh0797/interPlan</code> &middot; December 31, 2026</p>
+
+  <div class="tldr">
+    <p><span class="label">Research Questions.</span> Does weight-tied iterative looping improve pure-ML closed-loop autonomous driving under <strong>exact analytical model-FLOP parity (Iso-FLOP)</strong>, what does it deliver under <strong>matched parameter count (Iso-Param)</strong>, and do dynamic looping, <code>HybridMuonAdamW</code>, reduced-data training, or sequence-level native RL (<code>GSPO</code> vs. <code>GRPO</code>) provide verified closed-loop gains?</p>
+    <p><span class="label">Bottom Line (Zero Spin).</span> Replacing the <code>8</code>-block transformer core of a <code>256d</code> Apache-2.0 <code>planTF</code> model (zero handcrafted Frenet post-processing) with a weight-tied <code>2</code>-block core looped <code>K=4</code> times cuts core transformer parameters by <strong>75.00%</strong> (<code>1.58M</code> vs. <code>6.32M</code>; <strong>&minus;45.59%</strong> total, <code>5.65M</code> vs. <code>10.39M</code>) at <strong>exact <code>0</code>-FLOP analytical training parity</strong> over <code>43,295</code> optimizer steps across <strong>3 seeds (<code>17, 29, 43</code>)</strong>. Across all three official closed-loop suites, we find <strong>no statistically resolved 3-seed Iso-FLOP advantage</strong> (and formal equivalence is unproven): <code>Tied-FixedK4</code> tracks <code>Untied-IsoFLOP</code> within nominal log-clustered 95% CIs (<code>Test14-random</code>: <code>71.01&plusmn;2.67%</code> vs. <code>71.77&plusmn;3.40%</code>; <code>Test14-hard</code>: <code>59.30&plusmn;1.49%</code> vs. <code>58.16&plusmn;4.14%</code>, <code>2.8&times;</code> smaller seed SD; <code>interPlan</code>: <code>21.07&plusmn;3.91%</code> vs. <code>21.66&plusmn;5.53%</code>). The <strong>strongest supported architectural result is Iso-Param</strong>: at equal <code>5.65M</code> parameters (Seeds <code>17, 29</code>), looping <code>K=4</code> beats shallow <code>K=1</code> on <code>Test14-hard (272)</code> by <strong><code>+5.16 pp</code> (<code>60.15%</code> vs. <code>54.99%</code>, log-CI <code>[+1.79, +8.81]</code>)</strong>, and at <code>128d</code> (Seed <code>17</code>) <code>H0 Tied-1&times;4</code> beats <code>H1 IsoParam</code> on <code>Test14-random</code> by <strong><code>+8.70 pp</code> (sealed log-CI <code>[+4.02, +13.38]</code>)</strong>. Dynamic looping (<code>Tied-Variable</code>, Seed <code>17</code>, trained on <code>K &isin; {1, 2, 3, 4, 6, 8}</code>) improves across evaluated static depths <code>K=1 &rarr; 2 &rarr; 4</code> and hits the highest neural OOD <code>interPlan</code> score (<code>28.41%</code> all-80; <code>36.31%</code> on the <code>60/80</code> excluded-pedestrian subset), but <strong>statistically degrades at trained depth <code>K=8</code> vs. <code>K=4</code></strong> (<code>&minus;4.06 / &minus;4.08 pp</code>) and its small nominal <code>Adaptive-IsoFLOP</code> edge on <code>Test14-random</code> (<code>+0.35 pp</code> vs. histogram-matched random) <strong>does not transfer to <code>Test14-hard</code></strong> (<code>&minus;0.60 pp</code>, n.s.). Live <code>PDM-Closed</code> (<code>90.12% / 75.19% / 41.81%</code>) and <code>IDM</code> (<code>75.41% / 62.26% / 31.45%</code>) remain ahead of all pure-ML planners.</p>
+  </div>
+
+  <div class="stats">
+    <div class="stat"><b class="blue">&minus;75.0%</b><span>Core transformer params (<code>1.58M</code> vs. <code>6.32M</code>; <code>&minus;45.59%</code> total) at exact <code>0</code>-FLOP <code>K=4</code> analytical training parity</span></div>
+    <div class="stat"><b class="green">+5.16 pp</b><span>2-seed Iso-Param gain on <code>Test14-hard</code> (<code>60.15%</code> vs. <code>54.99%</code>, log-CI <code>[+1.79, +8.81]</code>)</span></div>
+    <div class="stat"><b class="red">&minus;4.08 pp</b><span>In-distribution <code>K=8</code> vs. <code>K=4</code> drop on <code>Test14-hard</code> (<code>53.58%</code> vs. <code>57.65%</code>, <code>[&minus;6.96, &minus;1.37]</code>)</span></div>
+    <div class="stat"><b>13,020</b><span>Audited Stage-2A &amp; Phase-H closed-loop scenario records (<code>59</code> panels, <code>0/1,476</code> adaptive budget violations)</span></div>
+  </div>
+</header>
+
+<section class="group first" id="protocol">
+  <h2>1. Pure-ML Iso-FLOP Protocol &amp; Calibration Discovery</h2>
+  <p>We built directly on Apache-2.0 <code>jchengai/planTF</code> (<code>AgentEncoder</code> + <code>MapEncoder</code> + <code>StateAttentionEncoder</code> + <code>TrajectoryDecoder</code> + <code>AgentPredictor</code>) with <strong>zero handcrafted Frenet or rule-based post-processing</strong>. Within the primary <code>256d</code> fixed-depth comparison (<code>Untied-IsoFLOP</code> vs. <code>Tied-FixedK4</code> under <code>AdamW</code>), every surrounding encoder, decoder, and training setting is identical and only the central transformer core changes: either <code>4</code> distinct 2-layer stages (<code>8</code> untied blocks) or a single <code>2</code>-layer core looped <code>K=4</code> times (<code>8</code> effective blocks, with <code>input_inject_scale = 0.0</code> throughout). Secondary ablations vary width/conditioning (<code>128d</code> Phase G/H), variable-depth training + <code>inv_sqrt_k</code> gradient scaling (<code>Tied-Variable</code>), optimizer (<code>HybridMuonAdamW</code>), and training-data fraction (<code>10%/30%</code>).</p>
+  <p>All <code>12</code> Stage-2A runs and Phase-H runs completed exactly <strong><code>43,295</code> optimizer steps</strong> (batch size <code>64</code>; note that the final epoch is truncated in every Stage-2A run to hold step count exact: <code>104,093 / 103,424 / 103,367</code> of <code>110,887</code> frames on <code>100%</code> seeds <code>17/29/43</code>, <code>23,168</code> of <code>33,266</code> on <code>30%</code>, and <code>2,560</code> of <code>11,088</code> on <code>10%</code>) on <strong><code>110,887</code> cached <code>nuPlan</code> training frames from <code>797</code> unique logs</strong>, validated on <strong><code>16</code> disjoint validation logs</strong>. Independent audit verified <strong><code>0</code> log leakage</strong> between train/validation and all three official evaluation suites: <code>Test14-random</code> (<code>220</code> scenarios / <code>57</code> unique logs), <code>Test14-hard</code> (<code>272</code> scenarios / <code>160</code> unique logs), and <code>mh0797/interPlan</code> (<code>80</code> scenarios / <code>7</code> unique logs). <em>Disclosure:</em> the three evaluation suites overlap each other (<code>26</code> logs and <code>8</code> scenario tokens shared between random and hard; <code>3</code> logs between random and interPlan; <code>4</code> logs between hard and interPlan), so they are correlated official benchmarks rather than independent replications.</p>
+
+  <div class="table-wrap" id="arch">
+    <table>
+      <thead>
+        <tr><th>Arm / Configuration</th><th>Width / Core</th><th>Eff. Depth</th><th>Total Params</th><th>Core Params</th><th>Core &Delta;</th><th>Seed-17 Analytical Train FLOPs (43,295 steps)</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><code>G0</code> <strong>plantf_orig</strong> (Baseline)</td><td>128d, 4 untied</td><td>4</td><td>2,023,277</td><td>793,088</td><td>&mdash;</td><td>Phase G ref (<code>lr=1e-3, conditioning=False</code>)</td></tr>
+        <tr><td><code>H0</code> <strong>128d Tied-1&times;4</strong></td><td>128d, 1 tied &times; 4</td><td>4</td><td>1,428,463</td><td>198,272</td><td>&minus;75.00%</td><td>Phase H (<code>lr=1e-3, noinj</code>)</td></tr>
+        <tr><td><code>H1</code> <strong>128d Untied-IsoParam</strong></td><td>128d, 1 untied &times; 1</td><td>1</td><td>1,428,463</td><td>198,272</td><td>&minus;75.00%</td><td>Phase H shallow control (<code>lr=1e-3, noinj</code>)</td></tr>
+        <tr><td><strong>256d Untied-IsoFLOP</strong></td><td>256d, 8 untied</td><td>8</td><td>10,393,519</td><td>6,318,080</td><td>0.00%</td><td><code>27,317,318,867,458,560</code> (0 diff)</td></tr>
+        <tr class="hi"><td><strong>256d Tied-FixedK4</strong></td><td>256d, 2 tied &times; 4</td><td>8</td><td>5,654,959</td><td>1,579,520</td><td><strong>&minus;75.00%</strong></td><td><code>27,317,318,867,458,560</code> (<strong>0 diff</strong>)</td></tr>
+        <tr><td><strong>256d Tied-Variable</strong> (<code>K&isin;{1,2,3,4,6,8}</code>)</td><td>256d, 2 tied &times; K</td><td>2&ndash;16</td><td>5,654,959</td><td>1,579,520</td><td>&minus;75.00%</td><td><code>27,324,860,618,973,696</code> (+0.028%)</td></tr>
+        <tr><td><strong>256d Untied-IsoParam</strong></td><td>256d, 2 untied &times; 1</td><td>2</td><td>5,654,959</td><td>1,579,520</td><td>&minus;75.00%</td><td><code>15,961,267,944,976,896</code> (0.584&times;)</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p style="font-size:14.5px;color:var(--muted)">Analytical model-compute parity (<code>3&times;</code> forward GEMM + Conv1d FLOPs, excluding optimizer operations) held with <strong>exact <code>0</code> difference</strong> epoch-by-epoch and overall between <code>Untied-IsoFLOP</code> and <code>Tied-FixedK4</code> on all three seeds (Seed 17: <code>27.3173 PFLOP</code>; Seed 29: <code>27.3254 PFLOP</code>; Seed 43: <code>27.3242 PFLOP</code>) and within each <code>10%/30%</code> fraction pair. Mean per-decision forward FLOPs on <code>Test14-random</code> are <code>4.138G</code> at <code>K=4</code> (vs. <code>2.577G</code> at <code>K=1</code>, <code>3.098G</code> at <code>K=2</code>, <code>5.178G</code> at <code>K=6</code>, <code>6.220G</code> at <code>K=8</code>).</p>
+
+  <h3 id="calibration">Phase G &rarr; Phase H Optimization Calibration Discovery (Seed 17)</h3>
+  <div class="callout ok">
+    <strong>Phase-G <code>256d</code> Collapse vs. Phase-H Recovery (Confounded Joint Change):</strong> In Phase G, stock <code>G0 plantf_orig</code> (<code>128d</code>, <code>lr=1e-3</code>, <code>conditioning=False</code> &mdash; no input injection) scored <code>69.39% / 55.12%</code>, whereas <code>256d</code> arms run at <code>lr=1e-3</code> with input injection enabled collapsed to <code>47.68% / 31.41%</code> (<code>G1 Untied</code>) and <code>60.57% / 49.17%</code> (<code>G2 Tied</code>). In Phase H, <code>256d</code> arms lowered LR to <code>3e-4</code> and disabled input injection simultaneously (<code>--disable-input-injection</code>, verified <code>input_inject_scale == 0.0</code> across all 12 Stage-2A runs), producing an immediate <strong><code>+27.27 / +30.73 pp</code></strong> recovery on <code>H2 Untied-IsoFLOP</code> (<code>74.95% / 62.14%</code>) and <strong><code>+13.52 / +11.17 pp</code></strong> on <code>H3 Tied-FixedK4</code> (<code>74.09% / 60.34%</code>). Because LR and injection changed together on <code>256d</code>, these receipts do not separately isolate their individual causal shares. Meanwhile, at <code>128d</code> (still at <code>lr=1e-3</code>, <code>noinj</code>), <code>H0 Tied-1&times;4</code> beat <code>H1 IsoParam</code> by <strong><code>+8.70 pp</code></strong> on <code>Test14-random</code> (sealed log-CI <code>[+4.02, +13.38]</code>).
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Calibration Run (Seed 17)</th><th>Settings</th><th>Test14-random (220)</th><th>Test14-hard (272)</th><th>Hard Comf %</th><th>Takeaway</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><code>G0</code> plantf_orig (128d, 4 untied)</td><td><code>lr=1e-3, cond=off</code></td><td>69.39%</td><td>55.12%</td><td>91.18</td><td>Stock 128d PlanTF reference</td></tr>
+        <tr class="neg"><td><code>G1</code> 256d Untied-IsoFLOP</td><td><code>lr=1e-3, inj=on</code></td><td>47.68%</td><td>31.41%</td><td>92.28</td><td>Collapsed vs. stock 128d</td></tr>
+        <tr class="neg"><td><code>G2</code> 256d Tied-FixedK4</td><td><code>lr=1e-3, inj=on</code></td><td>60.57%</td><td>49.17%</td><td>95.96</td><td>Collapsed vs. stock 128d</td></tr>
+        <tr class="neg"><td><code>G3</code> 256d Tied-Variable@4</td><td><code>lr=1e-3, inj=on</code></td><td>47.15%</td><td>34.11%</td><td>96.69</td><td>Collapsed vs. stock 128d</td></tr>
+        <tr><td><code>H0</code> 128d Tied-1&times;4 (1.43M)</td><td><code>lr=1e-3, noinj</code></td><td><strong>72.06%</strong></td><td>56.36%</td><td>89.34</td><td><strong>+8.70 pp</strong> vs. H1 (<code>[+4.02, +13.38]</code>)</td></tr>
+        <tr><td><code>H1</code> 128d IsoParam-1&times;1 (1.43M)</td><td><code>lr=1e-3, noinj</code></td><td>63.36%</td><td>53.83%</td><td>82.35</td><td>128d equal-param shallow control</td></tr>
+        <tr class="hi"><td><code>H2</code> 256d Untied-IsoFLOP (10.39M)</td><td><code>lr=3e-4, noinj</code></td><td><strong>74.95%</strong></td><td><strong>62.14%</strong></td><td>85.66</td><td><strong>+27.27 / +30.73 pp</strong> recovery vs. G1</td></tr>
+        <tr class="hi"><td><code>H3</code> 256d Tied-FixedK4 (5.65M)</td><td><code>lr=3e-4, noinj</code></td><td><strong>74.09%</strong></td><td><strong>60.34%</strong></td><td>85.29</td><td><strong>+13.52 / +11.17 pp</strong> recovery vs. G2</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="group" id="results">
+  <h2>2. Official Closed-Loop Results: Iso-FLOP &amp; Iso-Param</h2>
+  <p>The core <code>256d</code> models were evaluated in the native reactive <code>nuPlan</code> simulator on <code>Test14-random (220)</code> and <code>Test14-hard (272)</code>, and the 9 core Stage-2A checkpoints (3-seed <code>Untied-IsoFLOP</code>, 3-seed <code>Tied-FixedK4</code>, Seed-17 <code>IsoParam</code>, Seed-17 <code>Tied-Variable@4</code>, and Seed-17 <code>HybridMuonAdamW</code>) were additionally evaluated on official <code>mh0797/interPlan (80)</code> alongside live executions of official <strong><code>PDM-Closed</code></strong> and <strong><code>IDM</code></strong> on the exact same scenarios. Uncertainty is quantified via <strong><code>10,000</code> nominal paired log-clustered multinomial bootstrap resamples</strong> (seed <code>17</code>, retaining scenario weights, without multiple-comparison adjustment). Multi-seed intervals average paired scenario differences across observed seeds before resampling logs; they quantify evaluation uncertainty conditional on the observed training seeds rather than across-seed variance.</p>
+
+  <figure>
+    <svg viewBox="0 0 880 350" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Official closed-loop benchmark comparison across nuPlan Test14-random, Test14-hard, and interPlan">
+      <style>
+        .ax{stroke:#8f98a3;stroke-width:1.2}.gr{stroke:#e6e9ed;stroke-width:1}
+        .lbl{font:12.5px "Iowan Old Style",Georgia,serif;fill:#5d6672}
+        .ttl{font:700 15px Palatino,Georgia,serif;fill:#1c2127}
+        .val{font:700 11px ui-monospace,Menlo,monospace}
+        .sub{font:11px "Iowan Old Style",Georgia,serif;fill:#5d6672}
+      </style>
+      <!-- Panel 1: Test14-random (220) x in [48, 292], y in [50, 265] (0..100%, 2.15 px/%) -->
+      <text x="170" y="26" text-anchor="middle" class="ttl">Test14-random (220 / 57 logs)</text>
+      <line x1="48" y1="265" x2="292" y2="265" class="ax"/>
+      <line x1="48" y1="50" x2="48" y2="265" class="ax"/>
+      <g class="gr">
+        <line x1="48" y1="222" x2="292" y2="222"/><line x1="48" y1="179" x2="292" y2="179"/>
+        <line x1="48" y1="136" x2="292" y2="136"/><line x1="48" y1="93" x2="292" y2="93"/><line x1="48" y1="50" x2="292" y2="50"/>
+      </g>
+      <g class="lbl" text-anchor="end">
+        <text x="42" y="269">0</text><text x="42" y="226">20</text><text x="42" y="183">40</text>
+        <text x="42" y="140">60</text><text x="42" y="97">80</text><text x="42" y="54">100</text>
+      </g>
+      <rect x="58" y="71.2" width="28" height="193.8" rx="3" fill="#257d5a"/>
+      <rect x="96" y="102.9" width="28" height="162.1" rx="3" fill="#74a88f"/>
+      <rect x="134" y="110.7" width="28" height="154.3" rx="3" fill="#b98a45"/>
+      <rect x="172" y="112.3" width="28" height="152.7" rx="3" fill="#257de0"/>
+      <rect x="210" y="116.8" width="28" height="148.2" rx="3" fill="#7f8995"/>
+      <rect x="248" y="110.4" width="28" height="154.6" rx="3" fill="#6d4bb8"/>
+      <g class="val" text-anchor="middle">
+        <text x="72" y="65" fill="#257d5a">90.1</text><text x="110" y="97" fill="#257d5a">75.4</text>
+        <text x="148" y="105" fill="#b98a45">71.8</text><text x="186" y="106" fill="#257de0">71.0</text>
+        <text x="224" y="111" fill="#5d6672">68.9</text><text x="262" y="104" fill="#6d4bb8">71.9</text>
+      </g>
+      <g class="sub" text-anchor="middle">
+        <text x="72" y="281">PDM</text><text x="110" y="281">IDM</text><text x="148" y="281">Untied</text>
+        <text x="186" y="281">TiedK4</text><text x="224" y="281">IsoP</text><text x="262" y="281">Var@4*</text>
+      </g>
+
+      <!-- Panel 2: Test14-hard (272) x in [342, 586], y in [50, 265] (0..100%) -->
+      <text x="464" y="26" text-anchor="middle" class="ttl">Test14-hard (272 / 160 logs)</text>
+      <line x1="342" y1="265" x2="586" y2="265" class="ax"/>
+      <line x1="342" y1="50" x2="342" y2="265" class="ax"/>
+      <g class="gr">
+        <line x1="342" y1="222" x2="586" y2="222"/><line x1="342" y1="179" x2="586" y2="179"/>
+        <line x1="342" y1="136" x2="586" y2="136"/><line x1="342" y1="93" x2="586" y2="93"/><line x1="342" y1="50" x2="586" y2="50"/>
+      </g>
+      <g class="lbl" text-anchor="end">
+        <text x="336" y="269">0</text><text x="336" y="226">20</text><text x="336" y="183">40</text>
+        <text x="336" y="140">60</text><text x="336" y="97">80</text><text x="336" y="54">100</text>
+      </g>
+      <rect x="352" y="103.3" width="28" height="161.7" rx="3" fill="#257d5a"/>
+      <rect x="390" y="131.1" width="28" height="133.9" rx="3" fill="#74a88f"/>
+      <rect x="428" y="140.0" width="28" height="125.0" rx="3" fill="#b98a45"/>
+      <rect x="466" y="137.5" width="28" height="127.5" rx="3" fill="#257de0"/>
+      <rect x="504" y="146.8" width="28" height="118.2" rx="3" fill="#7f8995"/>
+      <rect x="542" y="141.0" width="28" height="124.0" rx="3" fill="#6d4bb8"/>
+      <g class="val" text-anchor="middle">
+        <text x="366" y="97" fill="#257d5a">75.2</text><text x="404" y="125" fill="#257d5a">62.3</text>
+        <text x="442" y="134" fill="#b98a45">58.2</text><text x="480" y="131" fill="#257de0">59.3</text>
+        <text x="518" y="141" fill="#5d6672">55.0</text><text x="556" y="135" fill="#6d4bb8">57.7</text>
+      </g>
+      <g class="sub" text-anchor="middle">
+        <text x="366" y="281">PDM</text><text x="404" y="281">IDM</text><text x="442" y="281">Untied</text>
+        <text x="480" y="281">TiedK4</text><text x="518" y="281">IsoP</text><text x="556" y="281">Var@4*</text>
+      </g>
+
+      <!-- Panel 3: interPlan (80) x in [636, 868], y in [50, 265] (0..50%, 4.3 px/%) -->
+      <text x="752" y="26" text-anchor="middle" class="ttl">interPlan OOD (80 / 7 logs)</text>
+      <line x1="636" y1="265" x2="868" y2="265" class="ax"/>
+      <line x1="636" y1="50" x2="636" y2="265" class="ax"/>
+      <g class="gr">
+        <line x1="636" y1="222" x2="868" y2="222"/><line x1="636" y1="179" x2="868" y2="179"/>
+        <line x1="636" y1="136" x2="868" y2="136"/><line x1="636" y1="93" x2="868" y2="93"/><line x1="636" y1="50" x2="868" y2="50"/>
+      </g>
+      <g class="lbl" text-anchor="end">
+        <text x="630" y="269">0</text><text x="630" y="226">10</text><text x="630" y="183">20</text>
+        <text x="630" y="140">30</text><text x="630" y="97">40</text><text x="630" y="54">50</text>
+      </g>
+      <rect x="646" y="85.2" width="26" height="179.8" rx="3" fill="#257d5a"/>
+      <rect x="682" y="129.8" width="26" height="135.2" rx="3" fill="#74a88f"/>
+      <rect x="718" y="171.9" width="26" height="93.1" rx="3" fill="#b98a45"/>
+      <rect x="754" y="174.4" width="26" height="90.6" rx="3" fill="#257de0"/>
+      <rect x="790" y="163.9" width="26" height="101.1" rx="3" fill="#7f8995"/>
+      <rect x="826" y="142.9" width="26" height="122.1" rx="3" fill="#6d4bb8"/>
+      <g class="val" text-anchor="middle">
+        <text x="659" y="79" fill="#257d5a">41.8</text><text x="695" y="124" fill="#257d5a">31.4</text>
+        <text x="731" y="166" fill="#b98a45">21.7</text><text x="767" y="168" fill="#257de0">21.1</text>
+        <text x="803" y="158" fill="#5d6672">23.5</text><text x="839" y="137" fill="#6d4bb8">28.4</text>
+      </g>
+      <g class="sub" text-anchor="middle">
+        <text x="659" y="281">PDM</text><text x="695" y="281">IDM</text><text x="731" y="281">Untied</text>
+        <text x="767" y="281">TiedK4</text><text x="803" y="281">IsoP*</text><text x="839" y="281">Var@4*</text>
+      </g>
+
+      <!-- Legend (2 rows, comfortably within 880px viewBox) -->
+      <g class="lbl" transform="translate(88,312)">
+        <rect x="0" y="-10" width="12" height="10" rx="2" fill="#257d5a"/><text x="18" y="-1">PDM-Closed (live)</text>
+        <rect x="210" y="-10" width="12" height="10" rx="2" fill="#74a88f"/><text x="228" y="-1">IDM (live)</text>
+        <rect x="420" y="-10" width="12" height="10" rx="2" fill="#b98a45"/><text x="438" y="-1">Untied-IsoFLOP (3s, 10.39M)</text>
+      </g>
+      <g class="lbl" transform="translate(88,334)">
+        <rect x="0" y="-10" width="12" height="10" rx="2" fill="#257de0"/><text x="18" y="-1">Tied-FixedK4 (3s, 5.65M)</text>
+        <rect x="210" y="-10" width="12" height="10" rx="2" fill="#7f8995"/><text x="228" y="-1">IsoParam (2s / S17*)</text>
+        <rect x="420" y="-10" width="12" height="10" rx="2" fill="#6d4bb8"/><text x="438" y="-1">Tied-Var@4 (S17*)</text>
+      </g>
+    </svg>
+    <figcaption><strong>Figure 1. Official Closed-Loop Benchmark Scoreboard.</strong> At exact analytical <code>K=4</code> Iso-FLOP parity across 3 seeds (<code>17, 29, 43</code>), <code>Tied-FixedK4</code> (<code>5.65M</code> total / <code>1.58M</code> core) tracks <code>Untied-IsoFLOP</code> (<code>10.39M</code> / <code>6.32M</code> core) within nominal log-clustered uncertainty across all three suites while delivering a <code>+5.16 pp</code> 2-seed equal-parameter gain over <code>IsoParam</code> on <code>Test14-hard</code>. Asterisks (<code>*</code>) mark single-seed (Seed 17) arms.</figcaption>
+  </figure>
+
+  <h3 id="scoreboard">Main Official Scoreboard &amp; Component Breakdown</h3>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Planner / Arm</th><th>Seeds</th><th>Test14-random (220)</th><th>Test14-hard (272)</th><th>interPlan (80)</th><th>Hard NC / DA / Prog / TTC / Comf</th></tr>
+      </thead>
+      <tbody>
+        <tr class="ext"><td><strong>PDM-Closed</strong> (Live Official)</td><td>&mdash;</td><td><strong>90.12</strong></td><td><strong>75.19</strong></td><td><strong>41.81</strong></td><td>95.22 / 95.59 / 75.48 / 84.19 / 83.46</td></tr>
+        <tr class="ext"><td><strong>IDM</strong> (Live Official)</td><td>&mdash;</td><td><strong>75.41</strong></td><td><strong>62.26</strong></td><td><strong>31.45</strong></td><td>84.38 / 84.19 / 69.60 / 72.43 / 87.87</td></tr>
+        <tr><td><strong>256d Untied-IsoFLOP</strong> (10.39M)</td><td>3 (17/29/43)</td><td><strong>71.77 &plusmn; 3.40</strong></td><td>58.16 &plusmn; 4.14</td><td>21.66 &plusmn; 5.53</td><td>83.15 / 94.36 / 69.43 / 75.98 / 86.03</td></tr>
+        <tr class="hi"><td><strong>256d Tied-FixedK4</strong> (5.65M)</td><td>3 (17/29/43)</td><td>71.01 &plusmn; 2.67</td><td><strong>59.30 &plusmn; 1.49</strong></td><td>21.07 &plusmn; 3.91</td><td>84.13 / 92.89 / 69.82 / 76.47 / 82.84</td></tr>
+        <tr><td><strong>256d Untied-IsoParam</strong> (5.65M)</td><td>2 (17/29; S17 IP)</td><td>68.91 &plusmn; 2.33</td><td>54.99 &plusmn; 0.17</td><td>23.52</td><td>79.96 / 93.20 / 71.59 / 73.16 / 85.66</td></tr>
+        <tr class="hi"><td><strong>256d Tied-Variable@4</strong> (5.65M)</td><td>1 (S17)</td><td>71.91</td><td>57.65</td><td><strong>28.41</strong></td><td>84.74 / 91.18 / 70.93 / 74.63 / 87.13</td></tr>
+        <tr><td><strong>256d Tied-FixedK4 + Muon</strong> (5.65M)</td><td>1 (S17)</td><td>73.87</td><td>60.23</td><td>24.30</td><td>80.70 / 93.01 / 73.41 / 73.53 / 81.99</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p style="font-size:14.5px;color:var(--muted)">Per-seed 3-seed Iso-FLOP trajectories (<code>Untied / Tied</code>): <code>Test14-random</code> S17 <code>74.95 / 74.09</code>, S29 <code>72.18 / 69.27</code>, S43 <code>68.18 / 69.67</code>; <code>Test14-hard</code> S17 <code>62.14 / 60.34</code>, S29 <code>53.87 / 59.96</code>, S43 <code>58.47 / 57.60</code>; <code>interPlan</code> S17 <code>21.93 / 20.63</code>, S29 <code>16.00 / 17.39</code>, S43 <code>27.05 / 25.18</code>. On <code>interPlan</code>, 3-seed component means are <code>Untied</code> <code>NC 68.12 / DA 83.33 / Prog 48.40 / TTC 64.58 / Comf 82.92</code> vs. <code>Tied</code> <code>NC 71.67 / DA 74.58 / Prog 52.00 / TTC 70.00 / Comf 74.17</code>; Seed-17 <code>Tied-Variable@4</code> reached <code>28.41%</code> (<code>Comf 90.00%</code>) and <code>36.31%</code> on the <code>60/80</code> subset excluding <code>jaywalking_pedestrian</code> and <code>approaching_construction_zone</code> (vs. live <code>IDM 30.99%</code>, <code>PDM-Closed 44.86%</code>).</p>
+
+  <h3 id="contrasts">Paired Contrasts with Nominal Log-Clustered 95% CIs</h3>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Paired Contrast (Left &minus; Right)</th><th>Suite (Scenarios / Logs)</th><th>Seeds</th><th>&Delta; (pp)</th><th>Log-Clustered 95% CI</th><th>Interval Verdict (Nominal)</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><strong>Iso-FLOP:</strong> Tied-FixedK4 &minus; Untied-IsoFLOP</td><td>Test14-random (220 / 57)</td><td>3 (17/29/43)</td><td>&minus;0.76</td><td>[&minus;3.10, +1.87]</td><td>Includes 0 (n.s.)</td></tr>
+        <tr><td><strong>Iso-FLOP:</strong> Tied-FixedK4 &minus; Untied-IsoFLOP</td><td>Test14-hard (272 / 160)</td><td>3 (17/29/43)</td><td>+1.14</td><td>[&minus;1.90, +4.22]</td><td>Includes 0 (S29 +6.09 excludes 0)</td></tr>
+        <tr><td><strong>Iso-FLOP:</strong> Tied-FixedK4 &minus; Untied-IsoFLOP</td><td>interPlan (80 / 7)</td><td>3 (17/29/43)</td><td>&minus;0.60</td><td>[&minus;24.35, +7.74]</td><td>Includes 0 (7-log noise)</td></tr>
+        <tr class="hi"><td><strong>Iso-Param (256d):</strong> Tied-FixedK4 &minus; IsoParam</td><td>Test14-hard (272 / 160)</td><td>2 (17/29)</td><td><strong>+5.16</strong></td><td><strong>[+1.79, +8.81]</strong></td><td><strong>Excludes 0 (positive)</strong></td></tr>
+        <tr><td><strong>Iso-Param (256d):</strong> Tied-FixedK4 &minus; IsoParam</td><td>Test14-random (220 / 57)</td><td>2 (17/29)</td><td>+2.77</td><td>[&minus;1.23, +7.11]</td><td>Includes 0 (n.s.)</td></tr>
+        <tr class="hi"><td><strong>Iso-Param (256d):</strong> Tied-Variable@4 &minus; IsoParam</td><td>Test14-random (220 / 57)</td><td>1 (S17)</td><td><strong>+4.65</strong></td><td><strong>[+0.47, +9.21]</strong></td><td><strong>Excludes 0 (S17 only)</strong></td></tr>
+        <tr><td><strong>Iso-Param (256d):</strong> Tied-Variable@4 &minus; IsoParam</td><td>Test14-hard (272 / 160)</td><td>1 (S17)</td><td>+2.54</td><td>[&minus;2.69, +7.64]</td><td>Includes 0 (n.s.)</td></tr>
+        <tr class="hi"><td><strong>Iso-Param (128d):</strong> H0 Tied-1&times;4 &minus; H1 IsoParam</td><td>Test14-random (220 / 57)</td><td>1 (S17)</td><td><strong>+8.70</strong></td><td><strong>[+4.02, +13.38]</strong></td><td><strong>Excludes 0 (128d S17)</strong></td></tr>
+        <tr><td><strong>Iso-Param (128d):</strong> H0 Tied-1&times;4 &minus; H1 IsoParam</td><td>Test14-hard (272 / 160)</td><td>1 (S17)</td><td>+2.53</td><td>[&minus;2.47, +7.54]</td><td>Includes 0 (n.s.)</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="group" id="dynamic">
+  <h2>3. Dynamic Looping, Trained-Depth Degradation &amp; <code>Adaptive-IsoFLOP</code></h2>
+  <p>We trained a randomized-depth looped checkpoint (<code>s17_tied_variable_bal18</code>, sampling block <code>[1, 2, 3, 4, 4, 6, 8]</code> so <strong><code>K_train &isin; {1, 2, 3, 4, 6, 8}</code></strong> with <code>6,185</code> steps each at <code>K=1, 2, 3, 6, 8</code>, <code>12,370</code> steps at <code>K=4</code>, and <code>0</code> steps at <code>K=5, 7</code>, giving exact <code>cumulative_mean_K = 4.0000</code> and <code>inv_sqrt_k</code> core gradient scaling) and swept the <strong>exact same checkpoint</strong> across evaluated static depths <code>K &isin; {1, 2, 4, 6, 8}</code> plus three episode-budgeted dynamic controllers: <code>Adaptive-IsoFLOP</code> (uncertainty-routed per decision), <code>Adaptive-Random</code> (unmatched random depth), and <code>Adaptive-MatchedRandom</code> (histogram-matched to <code>Adaptive-IsoFLOP</code> on <code>220/220</code> random and <code>271/272</code> hard scenarios, with one disclosed affordability fallback).</p>
+
+  <figure id="depth-curves">
+    <svg viewBox="0 0 880 345" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Dynamic looping depth scaling curves K=1 to K=8 and Adaptive-IsoFLOP on Test14-random and Test14-hard">
+      <style>
+        .ax{stroke:#8f98a3;stroke-width:1.2}.gr{stroke:#e6e9ed;stroke-width:1}
+        .lbl{font:12.5px "Iowan Old Style",Georgia,serif;fill:#5d6672}
+        .ttl{font:700 15px Palatino,Georgia,serif;fill:#1c2127}
+        .val{font:700 11.5px ui-monospace,Menlo,monospace}
+      </style>
+      <!-- Left panel: Test14-random (220), y in [64, 76] -> 18.75 px/%, x(K)=80+(K-1)*42 -->
+      <text x="227" y="26" text-anchor="middle" class="ttl">Test14-random (220) &mdash; Tied-Variable (S17)</text>
+      <line x1="60" y1="275" x2="395" y2="275" class="ax"/>
+      <line x1="60" y1="50" x2="60" y2="275" class="ax"/>
+      <g class="gr">
+        <line x1="60" y1="237.5" x2="395" y2="237.5"/><line x1="60" y1="200" x2="395" y2="200"/>
+        <line x1="60" y1="162.5" x2="395" y2="162.5"/><line x1="60" y1="125" x2="395" y2="125"/>
+        <line x1="60" y1="87.5" x2="395" y2="87.5"/><line x1="60" y1="50" x2="395" y2="50"/>
+      </g>
+      <g class="lbl" text-anchor="end">
+        <text x="52" y="279">64%</text><text x="52" y="241">66%</text><text x="52" y="204">68%</text>
+        <text x="52" y="166">70%</text><text x="52" y="129">72%</text><text x="52" y="91">74%</text><text x="52" y="54">76%</text>
+      </g>
+      <g class="lbl" text-anchor="middle">
+        <text x="80" y="294">K=1</text><text x="122" y="294">K=2</text><text x="206" y="294">K=4</text>
+        <text x="290" y="294">K=6</text><text x="374" y="294">K=8</text>
+      </g>
+      <!-- IsoParam S17 ref: 67.26% -> y=213.8 -->
+      <line x1="60" y1="213.8" x2="395" y2="213.8" stroke="#7f8995" stroke-width="1.5" stroke-dasharray="5,4"/>
+      <text x="391" y="228" text-anchor="end" class="val" fill="#5d6672">IsoParam 67.26%</text>
+      <!-- Depth curve: (80,202.5), (122,145.9), (206,126.6), (290,185.4), (374,202.8) -->
+      <polyline fill="none" stroke="#257de0" stroke-width="3" points="80,202.5 122,145.9 206,126.6 290,185.4 374,202.8"/>
+      <circle cx="80" cy="202.5" r="4.5" fill="#257de0"/><circle cx="122" cy="145.9" r="4.5" fill="#257de0"/>
+      <circle cx="206" cy="126.6" r="5" fill="#257de0"/><circle cx="290" cy="185.4" r="4.5" fill="#c0483e"/>
+      <circle cx="374" cy="202.8" r="5" fill="#c0483e"/>
+      <text x="80" y="193" text-anchor="middle" class="val" fill="#257de0">67.9</text>
+      <text x="122" y="137" text-anchor="middle" class="val" fill="#257de0">70.9</text>
+      <text x="225" y="133" text-anchor="start" class="val" fill="#257de0">71.9 (K4)</text>
+      <text x="290" y="177" text-anchor="middle" class="val" fill="#c0483e">68.8</text>
+      <text x="366" y="193" text-anchor="middle" class="val" fill="#c0483e">67.9 (&minus;4.1)</text>
+      <!-- Adaptive markers: IsoFLOP (193.5, 100.4), MatchedRand (193.5, 107.0), Rand (201.9, 162.7) -->
+      <polygon points="193.5,94.4 199.5,100.4 193.5,106.4 187.5,100.4" fill="#257d5a"/>
+      <text x="193.5" y="88" text-anchor="middle" class="val" fill="#257d5a">Adaptive 73.31% (+1.40)</text>
+      <rect x="189.5" y="103.0" width="8" height="8" fill="#b98a45"/>
+      <text x="181" y="112" text-anchor="end" class="val" fill="#b98a45">Matched 72.96%</text>
+      <polygon points="201.9,157.7 206.9,166.7 196.9,166.7" fill="#7f8995"/>
+      <text x="211" y="166" text-anchor="start" class="val" fill="#5d6672">Rand 69.99%</text>
+
+      <!-- Right panel: Test14-hard (272), y in [50, 62] -> 18.75 px/%, x(K)=515+(K-1)*42 -->
+      <text x="662" y="26" text-anchor="middle" class="ttl">Test14-hard (272) &mdash; Tied-Variable (S17)</text>
+      <line x1="495" y1="275" x2="830" y2="275" class="ax"/>
+      <line x1="495" y1="50" x2="495" y2="275" class="ax"/>
+      <g class="gr">
+        <line x1="495" y1="237.5" x2="830" y2="237.5"/><line x1="495" y1="200" x2="830" y2="200"/>
+        <line x1="495" y1="162.5" x2="830" y2="162.5"/><line x1="495" y1="125" x2="830" y2="125"/>
+        <line x1="495" y1="87.5" x2="830" y2="87.5"/><line x1="495" y1="50" x2="830" y2="50"/>
+      </g>
+      <g class="lbl" text-anchor="end">
+        <text x="487" y="279">50%</text><text x="487" y="241">52%</text><text x="487" y="204">54%</text>
+        <text x="487" y="166">56%</text><text x="487" y="129">58%</text><text x="487" y="91">60%</text><text x="487" y="54">62%</text>
+      </g>
+      <g class="lbl" text-anchor="middle">
+        <text x="515" y="294">K=1</text><text x="557" y="294">K=2</text><text x="641" y="294">K=4</text>
+        <text x="725" y="294">K=6</text><text x="809" y="294">K=8</text>
+      </g>
+      <!-- IsoParam S17 ref: 55.11% -> y=179.1 -->
+      <line x1="495" y1="179.1" x2="830" y2="179.1" stroke="#7f8995" stroke-width="1.5" stroke-dasharray="5,4"/>
+      <text x="826" y="172" text-anchor="end" class="val" fill="#5d6672">IsoParam 55.11%</text>
+      <!-- Depth curve: (515,197.4), (557,155.8), (641,131.5), (725,154.9), (809,207.9) -->
+      <polyline fill="none" stroke="#257de0" stroke-width="3" points="515,197.4 557,155.8 641,131.5 725,154.9 809,207.9"/>
+      <circle cx="515" cy="197.4" r="4.5" fill="#257de0"/><circle cx="557" cy="155.8" r="4.5" fill="#257de0"/>
+      <circle cx="641" cy="131.5" r="5" fill="#257de0"/><circle cx="725" cy="154.9" r="4.5" fill="#c0483e"/>
+      <circle cx="809" cy="207.9" r="5" fill="#c0483e"/>
+      <text x="515" y="215" text-anchor="middle" class="val" fill="#257de0">54.1</text>
+      <text x="557" y="148" text-anchor="middle" class="val" fill="#257de0">56.4</text>
+      <text x="652" y="142" text-anchor="start" class="val" fill="#257de0">57.7 (K4)</text>
+      <text x="725" y="146" text-anchor="middle" class="val" fill="#c0483e">56.4</text>
+      <text x="795" y="226" text-anchor="middle" class="val" fill="#c0483e">53.6 (&minus;4.1)</text>
+      <!-- Adaptive markers: IsoFLOP (635.0, 130.7), MatchedRand (635.0, 119.4), Rand (636.9, 118.8) -->
+      <polygon points="635.0,124.7 641.0,130.7 635.0,136.7 629.0,130.7" fill="#257d5a"/>
+      <text x="625" y="135" text-anchor="end" class="val" fill="#257d5a">Adaptive 57.70%</text>
+      <rect x="631.0" y="115.4" width="8" height="8" fill="#b98a45"/>
+      <polygon points="636.9,113.8 641.9,122.8 631.9,122.8" fill="#7f8995"/>
+      <text x="647" y="112" text-anchor="start" class="val" fill="#b98a45">Matched 58.30% / Rand 58.33%</text>
+
+      <!-- Legend -->
+      <g class="lbl" transform="translate(60,326)">
+        <line x1="0" y1="-4" x2="18" y2="-4" stroke="#257de0" stroke-width="3"/><text x="24" y="0">Static Depth (K=1,2,4,6,8)</text>
+        <polygon points="184,-10 190,-4 184,2 178,-4" fill="#257d5a"/><text x="196" y="0">Adaptive-IsoFLOP</text>
+        <rect x="314" y="-8" width="8" height="8" fill="#b98a45"/><text x="328" y="0">Adaptive-MatchedRandom</text>
+        <polygon points="494,-9 499,0 489,0" fill="#7f8995"/><text x="506" y="0">Adaptive-Random</text>
+        <line x1="624" y1="-4" x2="642" y2="-4" stroke="#7f8995" stroke-width="1.5" stroke-dasharray="5,4"/><text x="648" y="0">Untied-IsoParam (S17)</text>
+      </g>
+    </svg>
+    <figcaption><strong>Figure 2. Dynamic Looping Depth Scaling &amp; Mixed Adaptive-Routing Transfer.</strong> Left: On <code>Test14-random (220)</code>, <code>Tied-Variable</code> climbs across evaluated depths <code>K=1&rarr;2&rarr;4</code> (<code>67.86&rarr;70.88&rarr;71.91%</code>), reaches <code>73.31%</code> under <code>Adaptive-IsoFLOP</code> (<code>mean K = 3.70</code>, <code>0.956&times;</code> K4 FLOPs), and degrades significantly at trained depth <code>K=8</code> (<code>&minus;4.06 pp</code> vs. <code>K=4</code>). Right: On <code>Test14-hard (272)</code>, <code>K=1&rarr;2&rarr;4</code> scaling and <code>K=8</code> degradation (<code>&minus;4.08 pp</code>) replicate closely, while <code>Adaptive-IsoFLOP</code> (<code>57.70%</code>, <code>+0.04 pp</code> vs. <code>K=4</code>, n.s.) trails both random depth controls (n.s.). Note <code>K=3</code> was not evaluated statically.</figcaption>
+  </figure>
+
+  <h3 id="adaptive">Depth Sweep, Histogram-Matched Controls &amp; Zero-Split-Brain Verification</h3>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Policy (S17 <code>Tied-Variable</code>)</th><th>Random Score</th><th>Rand Mean K</th><th>Rand FLOP/K4</th><th>Rand &Delta; vs K4 [95% CI]</th><th>Hard Score</th><th>Hard Mean K</th><th>Hard FLOP/K4</th><th>Hard &Delta; vs K4 [95% CI]</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Static <code>K=1</code></td><td>67.86%</td><td>1.00</td><td>0.623&times;</td><td>&minus;4.05 [&minus;9.59, +1.02]</td><td>54.14%</td><td>1.00</td><td>0.622&times;</td><td>&minus;3.52 [&minus;8.35, +1.14]</td></tr>
+        <tr><td>Static <code>K=2</code></td><td>70.88%</td><td>2.00</td><td>0.749&times;</td><td>&minus;1.03 [&minus;3.99, +1.76]</td><td>56.36%</td><td>2.00</td><td>0.748&times;</td><td>&minus;1.30 [&minus;4.72, +2.05]</td></tr>
+        <tr><td>Static <code>K=4</code> (Reference)</td><td>71.91%</td><td>4.00</td><td>1.000&times;</td><td>0.00 (&mdash;)</td><td>57.65%</td><td>4.00</td><td>1.000&times;</td><td>0.00 (&mdash;)</td></tr>
+        <tr class="neg"><td>Static <code>K=6</code></td><td>68.78%</td><td>6.00</td><td>1.252&times;</td><td><strong>&minus;3.14 [&minus;5.93, &minus;0.23]</strong></td><td>56.40%</td><td>6.00</td><td>1.252&times;</td><td>&minus;1.25 [&minus;3.57, +1.07]</td></tr>
+        <tr class="neg"><td>Static <code>K=8</code> (Trained 6,185 steps)</td><td>67.85%</td><td>8.00</td><td>1.503&times;</td><td><strong>&minus;4.06 [&minus;7.52, &minus;0.86]</strong></td><td>53.58%</td><td>8.00</td><td>1.505&times;</td><td><strong>&minus;4.08 [&minus;6.96, &minus;1.37]</strong></td></tr>
+        <tr class="hi"><td><strong>Adaptive-IsoFLOP</strong></td><td><strong>73.31%</strong></td><td>3.70</td><td><strong>0.956&times;</strong></td><td><strong>+1.40 [+0.01, +3.66]</strong></td><td>57.70%</td><td>3.86</td><td>0.984&times;</td><td>+0.04 [&minus;1.05, +1.12]</td></tr>
+        <tr><td>Adaptive-MatchedRandom</td><td>72.96%</td><td>3.70</td><td>0.956&times;</td><td>+1.05 [&minus;0.05, +3.34]</td><td>58.30%</td><td>3.86</td><td>0.984&times;</td><td>+0.65 [&minus;0.66, +2.06]</td></tr>
+        <tr><td>Adaptive-Random</td><td>69.99%</td><td>3.90</td><td>0.988&times;</td><td>&minus;1.92 [&minus;5.03, +1.09]</td><td>58.33%</td><td>3.90</td><td>0.987&times;</td><td>+0.68 [&minus;1.82, +3.19]</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout warn">
+    <strong>Zero-Split-Brain Budget Verification &amp; Honest Transfer Caveat:</strong> Our adaptive controller reads uncertainty directly from the executed <code>TrajectoryDecoder</code> (accounting for probe charges and cumulative per-episode affordability at every decision). Independent audit reconstructed all <strong><code>1,476 / 1,476</code></strong> adaptive scenario-policy runs with <strong><code>0</code> FLOP budget violations</strong> (max spent/budget ratio <code>&le; 1.000000000</code>), preserving the adaptive depth histogram on <code>220/220</code> random and <code>271/272</code> hard scenarios (disclosed exception: hard token <code>7d365cae2cd45ad8</code> triggered the affordability fallback, reducing its executed depth sum by <code>2</code>). Direct adaptive contrasts show a small nominally positive edge on <code>Test14-random</code> (<code>+3.32 pp [+0.01, +6.78]</code> vs. <code>Adaptive-Random</code>; <code>+0.35 pp [+0.006, +0.980]</code> vs. <code>Adaptive-MatchedRandom</code>, with <code>+1.40 = +1.05 + +0.35</code> arithmetic split relative to <code>MatchedRandom</code>), <strong>which does not transfer to <code>Test14-hard</code></strong> (<code>&minus;0.63 pp [&minus;2.97, +1.68]</code> vs. <code>Random</code>; <code>&minus;0.60 pp [&minus;1.59, +0.06]</code> vs. <code>MatchedRandom</code>). Single-seed, unadjusted intervals with lower bounds near zero do not establish robust adaptive-routing superiority. Notice also that <code>K=8</code> degraded significantly below <code>K=4</code> despite receiving <code>6,185</code> training steps &mdash; an in-distribution over-iteration degradation, not an out-of-distribution depth-extrapolation artifact.
+  </div>
+</section>
+
+<section class="group" id="efficiency">
+  <h2>4. Optimizer Shootout, Data Efficiency &amp; Analytical Roofline</h2>
+
+  <h3 id="muon">4.1 <code>HybridMuonAdamW</code> vs. <code>AdamW</code> (Seed 17, <code>Tied-FixedK4</code>)</h3>
+  <p>We compared <code>HybridMuonAdamW</code> (5-step Newton-Schulz orthogonalized momentum on 2D hidden matrices, <code>AdamW</code> on 1D/stems/heads) against <code>AdamW</code> on identical <code>256d Tied-FixedK4</code> architecture and identical analytical model-compute budget (<code>27.317 PFLOP</code> over <code>43,295</code> steps; optimizer overhead such as Newton-Schulz iterations is excluded from analytical model FLOPs):</p>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Benchmark Suite</th><th>AdamW (S17)</th><th>HybridMuonAdamW (S17)</th><th>&Delta; (pp)</th><th>Log-Clustered 95% CI</th><th>Open-Loop Val Loss</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><code>Test14-random</code> (220 / 57 logs)</td><td>74.09%</td><td>73.87%</td><td>&minus;0.22</td><td>[&minus;5.58, +4.69]</td><td>1.904 vs. 2.113</td></tr>
+        <tr><td><code>Test14-hard</code> (272 / 160 logs)</td><td>60.34%</td><td>60.23%</td><td>&minus;0.11</td><td>[&minus;5.02, +4.82]</td><td>1.904 vs. 2.113</td></tr>
+        <tr class="hi"><td><code>interPlan</code> OOD (80 / 7 logs)</td><td>20.63%</td><td><strong>24.30%</strong></td><td><strong>+3.67</strong></td><td><strong>[+0.89, +10.69]</strong></td><td>1.904 vs. 2.113</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p style="font-size:14.5px;color:var(--muted)">Despite worse open-loop validation loss (<code>2.113</code> vs. <code>1.904</code>), <code>HybridMuonAdamW</code> showed no resolved difference from <code>AdamW</code> on either nuPlan suite (equivalence unproven) and improved on OOD <code>interPlan</code> (<code>+3.67 pp</code>; <code>28.05%</code> vs. <code>22.51%</code> on the <code>60/80</code> subset). Because <code>interPlan</code> spans only <code>7</code> source logs (<code>35/80</code> from a single log) and this is a 1-seed comparison, it warrants multi-seed replication rather than establishing general optimizer superiority.</p>
+
+  <h3 id="data-eff">4.2 Equal-Step (<code>43,295</code>) Data-Efficiency Curve (<code>10% / 30% / 100%</code>, Seed 17)</h3>
+  <p>Matched fractions trained on identical subset digests and identical within-fraction analytical model FLOPs (<code>10%</code>: <code>11,088</code> examples / <code>784</code> logs, <code>245</code> epochs; <code>30%</code>: <code>33,266</code> examples / <code>797</code> logs, <code>83</code> epochs; <code>100%</code>: <code>110,887</code> examples / <code>797</code> logs, <code>25</code> epochs):</p>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Data %</th><th>Epochs</th><th>Random U / T</th><th>Rand &Delta; [95% CI]</th><th>Hard U / T</th><th>Hard &Delta; [95% CI]</th><th>Hard Comf U / T</th><th>Best&rarr;Final Val Loss (U / T)</th></tr>
+      </thead>
+      <tbody>
+        <tr class="neg"><td><strong>10%</strong></td><td>245</td><td>71.03 / 72.05</td><td>+1.02 [&minus;3.32, +5.72]</td><td>55.97 / 55.65</td><td>&minus;0.32 [&minus;4.89, +4.23]</td><td>72.43 / <strong>66.91</strong></td><td>2.05&rarr;3.10 / 2.11&rarr;<strong>3.23</strong></td></tr>
+        <tr><td><strong>30%</strong></td><td>83</td><td>70.82 / 72.21</td><td>+1.39 [&minus;2.35, +5.78]</td><td>61.90 / 57.28</td><td>&minus;4.62 [&minus;9.81, +0.65]</td><td>84.93 / 78.68</td><td>1.90&rarr;2.13 / 1.98&rarr;2.21</td></tr>
+        <tr><td><strong>100%</strong></td><td>25</td><td>74.95 / 74.09</td><td>&minus;0.87 [&minus;4.95, +3.82]</td><td>62.14 / 60.34</td><td>&minus;1.80 [&minus;6.94, +3.27]</td><td>85.66 / 85.29</td><td>1.87&rarr;1.96 / 1.89&rarr;1.90</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p style="font-size:14.5px;color:var(--muted)"><strong>Overfitting diagnosis:</strong> Aggregate scores hold up reasonably at <code>10%</code> data, but the tied model&rsquo;s validation loss climbed <code>53%</code> above its minimum (<code>2.111&rarr;3.233</code>), final-epoch gradient-clipping saturation reached <code>100%</code>, and Comfort dropped sharply (<code>&minus;18.64 pp</code> on random: <code>86.82&rarr;68.18%</code>; <code>&minus;18.38 pp</code> on hard: <code>85.29&rarr;66.91%</code>, both CIs excluding zero). Moreover, random <code>10%</code> sampling retained <code>784/797</code> logs, reducing frame density much more than log diversity. This experiment does <strong>not</strong> establish superior tied-model data efficiency.</p>
+
+  <h3 id="roofline">4.3 Analytical Roofline Telemetry (CUDA, 165.2-TFLOP/s BF16 Reference)</h3>
+  <p>Stage-2A <code>roofline.json</code> receipts record <code>device="cuda"</code> and a dense BF16 reference peak of <code>165.2 TFLOP/s</code> (matching the published dense BF16 peak of an RTX 4090 with <code>24 GB</code> <strong>GDDR6X</strong> at <code>1.008 TB/s</code>, hardware ridge point <code>&approx;164 FLOPs/byte</code>; note that local Stage-2A JSON receipts do not serialize the GPU SKU string). Computing analytical throughput as <code>3&times;</code> forward GEMM + Conv1d FLOPs divided by <strong>training step time (<code>train_sec</code>, excluding validation)</strong> &mdash; without hardware-counter bandwidth or kernel-occupancy profiling &mdash; yields low analytical BF16 MFU across all Stage-2A runs: <strong><code>4.03&ndash;6.27%</code></strong> on final epochs excluding the <code>40</code>-step <code>10%</code> tail (and <strong><code>3.73&ndash;6.44%</code></strong> across all complete epochs):</p>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Stage-2A Run (<code>device="cuda"</code>, 165.2T Ref)</th><th>TFLOP/s (Final Ep)</th><th>Analytical MFU</th><th>Tokens / sec</th><th>Peak VRAM (MB)</th><th>Recorded Observation</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>S29 / S43 Untied-IsoFLOP (10.39M)</td><td>9.53 / 9.73</td><td>5.77% / 5.89%</td><td>127,900 / 130,523</td><td>3,116 / 3,117</td><td>Full-data final ep (<code>103k</code> ex)</td></tr>
+        <tr><td>S29 / S43 Tied-FixedK4 (5.65M)</td><td>9.02 / 9.27</td><td>5.46% / 5.61%</td><td>121,060 / 124,332</td><td>3,031 / 3,032</td><td>~85 MB lower peak VRAM</td></tr>
+        <tr><td>S17 Tied-Variable (<code>K&isin;{1,2,3,4,6,8}</code>)</td><td>9.42</td><td>5.70%</td><td>126,564</td><td>4,365</td><td>Highest recorded peak VRAM</td></tr>
+        <tr><td>S17 Tied-FixedK4 + Muon</td><td>9.56</td><td>5.78%</td><td>128,114</td><td>3,023</td><td>Comparable final-ep TFLOP/s</td></tr>
+        <tr><td>S17 / S29 Untied-IsoParam (<code>K=1</code>)</td><td>6.66 / 7.01</td><td>4.03% / 4.24%</td><td>152,892 / 161,256</td><td>2,747 / 2,747</td><td>Lowest analytical MFU, highest tok/s</td></tr>
+        <tr><td>S17 30% Untied / Tied</td><td>9.66 / 10.36</td><td>5.85% / 6.27%</td><td>131,611 / 141,044</td><td>3,100 / 3,015</td><td>Tied faster in final ep</td></tr>
+        <tr><td>S17 10% Untied / Tied</td><td>7.09 / 6.87*</td><td>4.29% / 4.16%*</td><td>99,351 / 96,221*</td><td>3,042 / 2,957</td><td>*40-step final ep (whole-run: 9.72 / 9.86)</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p style="font-size:14.5px;color:var(--muted)"><strong>Analytical roofline note:</strong> Following the <em>JAX Scaling Book</em> roofline model, a square BF16 projection of batch <code>B</code> and width <code>D</code> (reading 2-byte inputs, 2-byte weights, and writing 2-byte outputs) has arithmetic intensity <code>BD/(D+2B)</code> &mdash; e.g., <code>42.7 FLOPs/byte</code> at <code>B=64, D=256</code> (with actual transformer projections also scaled by sequence token count), well below the <code>~164 FLOPs/byte</code> ridge point of a <code>165.2 TFLOP/s / 1.008 TB/s</code> GDDR6X GPU. Peak recorded VRAM stays at <code>2.75&ndash;4.37 GB</code>. Hardware-counter measurements (Nsight bandwidth/stall breakdown) were not collected; candidate engineering levers to raise MFU include larger micro-batches, fused Triton/CUDA epilogues, static-shape CUDA graphs, and pre-packed GPU tensors.</p>
+</section>
+
+<section class="group" id="rl">
+  <h2>5. Stage-2B Native Closed-Loop RL (<code>GRPO</code> vs. <code>GSPO</code>) &amp; Operational <code>OPSD</code> Omission</h2>
+  <p><strong>Operational <code>OPSD</code> Omission:</strong> <code>OPSD</code> self-distillation was not executed in Stage-2B (no <code>opsd_run.json</code> receipt was generated). While the implemented code gate in <code>opsd_train.py</code> compares <code>K=8</code> against a shallow student on native validation (and all four Stage-2A <code>K=8</code> vs. <code>K=1/2</code> log-clustered CIs include zero), we omitted <code>OPSD</code> operationally because Stage-2A showed <code>Tied-Variable@8</code> degrades significantly below <code>K=4</code> on both official suites (<code>&minus;4.08 pp</code> hard, <code>&minus;4.06 pp</code> random).</p>
+  <p><strong>Bitwise-Paired Native Closed-Loop RL (<code>H3 Tied-FixedK4</code>, Iteration 1):</strong> Launched in parallel across <code>2</code> CUDA GPUs, we compared step-level <code>GRPO</code> against sequence-level <code>GSPO</code> directly inside the native reactive <code>nuPlan</code> simulator starting from the identical Phase-H <code>H3</code> checkpoint (parent SHA <code>35b2fe62&hellip;</code>; <code>stage2.py</code> zeroes and freezes <code>input_inject_scale</code>, though the Stage-2B JSON receipts do not separately serialize its runtime scalar). The compact manifest contains <code>8</code> training scenarios from <code>4</code> logs and <code>6</code> disjoint dev scenarios from <code>2</code> logs (all <code>6</code> logs come from the original <code>16</code>-log BC validation split, with <strong><code>0</code> log overlap</strong> between train &times; dev or against BC train, <code>Test14-random</code>, <code>Test14-hard</code>, or <code>interPlan</code>). Both arms collected <strong><code>32</code> rollouts / <code>4,780</code> decisions</strong> with <strong>identical <code>rollout_sha256 = f46d9970bc4d&hellip;</code></strong> (<code>verify_replay</code> passed within <code>torch.allclose</code> tolerance <code>rtol=0, atol=1e-4</code>; <code>4</code> zero-variance groups were skipped, leaving <strong><code>16</code> active rollouts / <code>2,396</code> active decisions</strong> for policy updates under <code>beta=0.05</code>, <code>ppo_eps=0.05</code>, <code>sigma=0.08</code>, <code>max_kl=1.0</code>, <code>epochs=2</code>):</p>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Stage-2B Native RL Arm (Iter 1)</th><th>Rollout SHA</th><th>Active / Collected</th><th>KL Rollbacks</th><th>Steps</th><th>Clip Frac (Population)</th><th>Action KL</th><th>Seq KL</th><th>Ratio p50 / p95</th><th>Disjoint Dev (6)</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><strong>H3 Tied-GRPO</strong> (Step-Level)</td><td><code>f46d9970bc4d</code></td><td>16/32 (2,396/4,780 dec)</td><td>5 (LR&rarr;6.25e-7)</td><td>2</td><td>89.27% (2,139/2,396 dec)</td><td>0.7721</td><td>115.62</td><td>0.854 / 2.095</td><td>87.30% &rarr; 87.29% (BC kept)</td></tr>
+        <tr class="hi"><td><strong>H3 Tied-GSPO</strong> (Sequence-Level)</td><td><code>f46d9970bc4d</code></td><td>16/32 (2,396/4,780 dec)</td><td>5 (LR&rarr;6.25e-7)</td><td>2</td><td><strong>68.75% (11/16 seq)</strong></td><td><strong>0.6755 (&minus;12.5%)</strong></td><td><strong>101.16 (&minus;12.5%)</strong></td><td><strong>0.770 / 0.990</strong></td><td>87.30% &rarr; 87.29% (BC kept)</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout">
+    <strong>Mechanistic Finding &amp; Scope Disclosure:</strong> On identical native closed-loop trajectories (<code>16</code> active rollouts / <code>2,396</code> active decisions after skipping <code>4</code> zero-variance groups), sequence-level <code>GSPO</code> recorded <strong><code>&minus;20.52 pp</code> lower clipping rate</strong> (<code>11/16 = 68.75%</code> sequence geometric-mean ratios vs. <code>2,139/2,396 = 89.27%</code> individual decision ratios &mdash; noting the distinct ratio populations), tighter upper-tail ratios (<code>p95 = 0.990</code> vs. <code>2.095</code>), and <strong><code>&minus;12.5%</code> lower per-action and sequence KL</strong> (<code>seq_kl = action_kl &times; 2396/16</code> in both arms). Both updated policies slipped slightly on the 6-scenario dev split (<code>87.30% &rarr; 87.29%</code>), and best-checkpoint selection retained iteration-0 BC. Both <code>rl_run.json</code> receipts record <code>status="running"</code> (requested <code>iterations=2</code>, with <code>train-2/policy.pt.sha256</code> written, indicating Iteration-2 rollout collection began before execution ceased; the local receipts do not serialize the stop trigger) with <code>0</code> held-out RL benchmark evaluations; accordingly, Stage-2B documents a paired Iteration-1 optimization-stability contrast, <strong>not</strong> a held-out RL benchmark gain over BC.
+  </div>
+</section>
+
+<section class="group" id="provenance">
+  <h2>6. Limitations, Patch Disclosure &amp; Cryptographic Provenance</h2>
+  <ul>
+    <li><strong>Classical vs. Pure-ML Gap:</strong> Live <code>PDM-Closed</code> (<code>90.12% / 75.19% / 41.81%</code>; drivable-area compliance <code>95.59%</code> on <code>Test14-hard</code>, <code>100.00%</code> on <code>interPlan</code>) and live <code>IDM</code> (<code>75.41% / 62.26% / 31.45%</code>; drivable-area compliance <code>84.19%</code> on <code>Test14-hard</code>, <code>100.00%</code> on <code>interPlan</code>) remain ahead of all pure-ML planners. Calibrated full-data Phase-H/Stage-2A <code>256d</code> pure-ML <code>planTF</code> panels span <code>65.83&ndash;79.72%</code> progress across <code>Test14-random</code> and <code>Test14-hard</code> (<code>44.44&ndash;79.72%</code> if uncalibrated Phase-G <code>256d</code> runs are included; reaching up to <code>74.95% / 62.14%</code> overall without handcrafted post-processing), but exhibit lower drivable-area and collision compliance on OOD <code>interPlan</code> (<code>73.75&ndash;87.50%</code> DA, <code>52.50&ndash;78.75%</code> NC).</li>
+    <li><strong>Vendor <code>interPlan</code> Patch &amp; <code>60/80</code> Subset Check:</strong> We applied a robustness guard (<code>vendor_interplan_nonetype_guard.patch</code>, unified diff <code>+32 / &minus;19</code> lines, net <code>+13</code> lines, SHA <code>6887fb3e&hellip;</code>) to <code>mh0797/interPlan</code>&rsquo;s <code>agents_modifier.py</code> to prevent off-lane <code>NoneType</code> crashes when <code>ego_current_lane is None</code>; the patch preserves the on-lane projection calculation while introducing a <code>50 m</code> Euclidean off-lane pedestrian-activation fallback (a simulator-behavior and AST modification). Re-evaluating strictly on the <strong><code>60/80</code> subset excluding <code>jaywalking_pedestrian</code> and <code>approaching_construction_zone</code></strong> yields: live <code>PDM-Closed 44.86%</code>, Seed-17 <code>Tied-Variable@4 36.31%</code> (reversing its ordering vs. <code>IDM</code> relative to all-80), live <code>IDM 30.99%</code>, Seed-17 <code>HybridMuonAdamW 28.05%</code>, 3-seed <code>Untied-IsoFLOP 25.83%</code>, and 3-seed <code>Tied-FixedK4 22.49%</code>.</li>
+    <li><strong>Disclosed Audit Qualifications:</strong> (1) <code>Test14-random</code> comprises <code>220</code> scenarios from <code>57</code> logs (not 220 logs), and the three official evaluation suites share logs with one another (<code>0</code> overlap with train/val); (2) seed coverage is heterogeneous &mdash; 3 seeds for <code>256d</code> Iso-FLOP, 2 seeds (<code>17, 29</code>) for <code>256d</code> Iso-Param on nuPlan (1 seed on <code>interPlan</code>), and 1 seed (<code>17</code>) for <code>128d</code> Phase H, <code>Tied-Variable</code>, <code>HybridMuonAdamW</code>, and <code>10%/30%</code> curves; (3) all reported CIs are nominal log-clustered intervals without multiple-comparison adjustment, and multi-seed intervals condition on the observed seeds; (4) Stage-2B RL receipts retain <code>status="running"</code> after Iteration-2 rollout collection started, with no held-out RL re-evaluation; (5) <code>.pt</code> checkpoint bytes and raw Stage-2B rollout tensors are not present in the local receipt directories (only local JSON/JSONL receipts and recorded SHA-256 sidecar digests were rehashed on disk).</li>
+  </ul>
+
+  <details>
+    <summary>Cryptographic SHA-256 Receipt Manifest &amp; Local Audit Scope</summary>
+    <pre>Stage-2A Local Audit Scope (STAGE2A_SEALED_PASS) : 96/96 S2A + 22/22 Phase-H JSON sidecars, 59/59 panels,
+                                                   13,020/13,020 scenarios, 224 paired comparisons (6,048 metric x CI
+                                                   pairs <= 1.61e-15), 0/1,476 adaptive budget violations, 0 log leakage
+Stage-2A Test14-random Core Receipt              : 535e8e0f5c5c49395adb6ff15a43fccb0ef353f2dcd45854eafbf664f0801a9d
+Stage-2A Test14-hard Core Receipt                : b3af9b3fdf20fb8f193488bacc8340aab222fa2d15ba87084cc2e4324698c0a2
+Stage-2A interPlan Core Receipt                  : c4c98587ec426048f8221d2a0ee8904478e015b22bcd7a869c19b83bbffb8e99
+Stage-2A Test14-random Tied-Var Sweep Receipt    : 689cff04546b486f398edded1b6a1a3b24f2a20466b07fc74c20527e5e4ea5c7
+Stage-2A Test14-random MatchedRandom Receipt     : 5e46117c6b48a8fa6b9baa1b6fe2c5e58068a133eb3a688cd57eb740c2fd76b2
+Stage-2A Test14-hard Tied-Var Sweep Receipt      : 005c130c0d4743c7aad7e7476db9869b3c6c34d5ec2ff56dcbbc1931f45148d7
+Stage-2A Test14-hard MatchedRandom Receipt       : ba548986e4f4c775b5ebb1225a0620b211c044176a3a0c9aab22f53536e2f2e0
+Phase-H Seed-17 Test14-random Receipt            : 88804fccb4df33aa36982c31cd27f90ff00ebb95ada987f97cf88bf7db951d05
+Phase-H Seed-17 Test14-hard Receipt              : 37567ee82d4b9b3982ca332deb00340ff90825968b50f704c629b9bb3bd90247
+Stage-2B Native RL H3 Tied-GRPO rl_run.json      : 023f947aa97207d19ec2c82f52d6a7fc8ce805158700b7159de5262b1c0d65cc
+Stage-2B Native RL H3 Tied-GSPO rl_run.json      : 5f1e5c6dd8a344966486b8934df521b3e7c397f86bc84ab2a72e4c032e0e13a4
+Stage-2B Compact Dev Manifest                    : 6d09116876e9633ddaf16c19a62d3d981a6f41fcaa703d41c16b5a5d4a9fe2b5
+Stage-2B Paired Iter-1 Rollout Digest            : f46d9970bc4d4dad3ccc80e8b584d0ba97f1587e15c77ad1120fb7dc9d3792c4
+Stage-2B H3 Parent Checkpoint SHA-256            : 35b2fe629e5903339d401ed834f24d888ba8c4551475f6ff0e7c61cb7ed4dfef
+Live PDM-Closed (Random / Hard / interPlan)      : 763b567c96f3 / aa8483fce689 / dcc366bc3786
+Live IDM        (Random / Hard / interPlan)      : c7eac51336ee / 5a1203fb4114 / 88f18ea9b2d8
+Vendor interPlan Off-Lane Guard Patch            : 6887fb3e2966f5fdd3cc869cd8695a19f3ea8e399170f30d9e172cfa1bc5438b
+Train / Val Log Split Digests (797 / 16 logs)    : e0ac5155d3b8... / 17f653c7ba1c...</pre>
+  </details>
+</section>
+
+<footer class="foot">
+  Standalone research report staged for <code>stevenybuilder/looped-av-rl</code> (distinct from the Qualcomm WAM site). Reported local metrics, nominal paired log-clustered 95% CIs, parameter/analytical-FLOP tables, and Stage-2B Iteration-1 diagnostics were verified against the sealed local JSON/JSONL receipts indexed above.
+</footer>
+</main>
+</body>
+</html>
