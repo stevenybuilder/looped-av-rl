@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Looped vs. Untied Planning Transformers: Closed-Loop Iso-FLOP and Iso-Parameter Study</title>
-<meta name="description" content="An empirical study of weight-tied iterative looping versus untied transformer depth for pure-ML closed-loop autonomous driving across nuPlan Test14-random, Test14-hard, and interPlan.">
+<meta name="description" content="An empirical study of weight-tied iterative looping versus untied transformer depth for pure-ML autonomous driving across nuPlan Test14-random, Test14-hard, interPlan, and a 75-run 2-OOM Waymo Open Motion Dataset Chinchilla Iso-FLOP sweep.">
 <link rel="icon" href="data:,">
 <style>
 :root{color-scheme:light;--ink:#1c2127;--text:#333b45;--muted:#5d6672;--rule:#dfe3e8;--tint:#f5f7f9;--link:#1a58a8;
@@ -156,6 +156,7 @@ td small{display:block;font-size:13.5px;line-height:1.3;color:var(--muted)}
   <li><a class="top" href="#overview">Overview</a><ul><li><a href="#top">Summary</a></li><li><a href="#abstract">Abstract</a></li></ul></li>
   <li><a class="top" href="#approach">Approach</a><ul><li><a href="#architectures">Three ways to spend FLOPs</a></li><li><a href="#protocol">Experimental controls</a></li><li><a href="#calibration">Calibration discovery</a></li></ul></li>
   <li><a class="top" href="#results">Results</a><ul><li><a href="#benchmarks">Official benchmarks</a></li><li><a href="#dynamic">Dynamic depth &amp; routing</a></li><li><a href="#efficiency">Optimizer, data &amp; roofline</a></li></ul></li>
+  <li><a class="top" href="#waymo">Waymo Scaling</a><ul><li><a href="#waymo-chinchilla">2-OOM Iso-FLOP grid</a></li><li><a href="#waymo-roofline">A100 roofline &amp; trade-offs</a></li></ul></li>
   <li><a class="top" href="#rl">Closed-Loop RL</a><ul><li><a href="#gspo">GSPO vs. GRPO stability</a></li></ul></li>
   <li><a class="top" href="#takeaways">Takeaways</a><ul><li><a href="#findings">What the data supports</a></li><li><a href="#scope">Scope &amp; caveats</a></li><li><a href="#provenance">Receipts</a></li><li><a href="#citation">BibTeX</a></li></ul></li>
 </ul></nav></div>
@@ -175,7 +176,7 @@ td small{display:block;font-size:13.5px;line-height:1.3;color:var(--muted)}
 <section id="overview" class="group first">
   <h2 class="vh">Overview</h2>
 <div class="tldr">
-  <p><b class="label">TL;DR.</b> We test whether replacing an 8-block planning transformer with a weight-tied 2-block core looped four times improves pure-ML closed-loop driving under <b>exact training FLOP parity</b>. Across 3 seeds on nuPlan and interPlan, looping cuts core transformer parameters by <b>75%</b> (5.65M vs. 10.39M total) with no statistically resolved Iso-FLOP loss or gain (71.0 vs. 71.8% on Test14-random; 59.3 vs. 58.2% on Test14-hard, with 2.8&times; tighter seed spread). Under <b>matched parameters</b>, looping delivers a clear <b>+5.16 pp</b> closed-loop gain on Test14-hard (and +8.70 pp at 128d on Test14-random). Dynamic looping peaks at K=4, degrades significantly at trained depth K=8 (&minus;4.1 pp), and its adaptive controller fails to beat histogram-matched random routing on Test14-hard.</p>
+  <p><b class="label">TL;DR.</b> We test whether weight-tied iterative looping improves pure-ML autonomous driving across two complementary compute-controlled regimes. On official multi-seed nuPlan and interPlan (planTF, <b>exact 0-FLOP training parity</b>), looping cuts core transformer parameters by <b>75%</b> (5.65M vs. 10.39M total) with no statistically resolved Iso-FLOP difference (71.0 vs. 71.8% random; 59.3 vs. 58.2% hard, with 2.8&times; tighter seed spread), while delivering a clear <b>+5.16 pp</b> closed-loop gain at matched parameters. On a <b>75-run, 2-OOM Waymo Open Motion Dataset (WOMD) Chinchilla Iso-FLOP sweep</b> (3&times;10<sup>14</sup>&ndash;3&times;10<sup>16</sup> matched logical FLOPs, &le;0.11% frontier rounding, single seed 17, 4,096 scenes, peaking at <b>50.2% A100 BF16 MFU</b>), weight-tied recurrence resists late-stage repeated-exposure degradation at 3&times;10<sup>16</sup> FLOPs: LoopedHuginn T1 (3.44M) and LoopedWAMSearch T1 (3.84M) reach &minus;2.622 and &minus;2.612 composite action loss versus UntiedChinchilla T3 (32.18M) at &minus;2.548 (<b>88&ndash;89% fewer unique parameters</b>), at the cost of 1.78&ndash;1.86&times; longer training wall-clock and mixed pre-RL dev closed-loop completions.</p>
 </div>
 
 <figure class="headline">
@@ -626,6 +627,66 @@ td small{display:block;font-size:13.5px;line-height:1.3;color:var(--muted)}
 </section>
 </section>
 
+<section id="waymo" class="group">
+  <h2>Waymo Scaling</h2>
+
+<section id="waymo-chinchilla" class="sub">
+  <h3>2-OOM Chinchilla Iso-FLOP grid on real WOMD</h3>
+  <p><b>Single-budget experiments cannot reveal whether looping shifts the compute-optimal frontier across scale.</b> To probe scaling behavior directly on real Waymo Open Motion Dataset (WOMD) trajectories (4,096 train / 256 dev / 1,000 cold scene-disjoint manifests pinned to <code>EMERGE-lab/GPUDrive</code> commit <code>96fdbc29</code>), we executed a complete <b>75-run factorial grid</b> (3 architectures &times; 5 width tiers T0&ndash;T4 &times; 5 logical training-compute budgets from 3&times;10<sup>14</sup> to 3&times;10<sup>16</sup> FLOPs, totaling 664.48 PFLOP, seed 17, batch size 512) comparing <b>UntiedChinchilla</b> (10 unique blocks), <b>LoopedHuginn</b> (2 shared blocks &times; 4 loops with prelude/coda and anchor reinjection), and <b>LoopedWAMSearch</b> (shared recurrent core with iterative learned world/critic feedback).</p>
+  <p><b>At 3&times;10<sup>16</sup> matched logical GEMM+SDPA FLOPs, both recurrent models beat UntiedChinchilla's best width on held-out composite action loss with 88&ndash;89% fewer unique parameters.</b> At low compute (3&times;10<sup>14</sup>&ndash;10<sup>15</sup>), untied and looped envelopes are effectively tied. Under repeated exposure on 4,096 finite scenes (&ge;52.2 and &ge;54.5 minimum epoch equivalents for the top recurrent winners), Untied T1 degrades by +2.05 (from best &minus;2.425 to final &minus;0.375 over 8,304 updates), forcing Untied up to 32.18M-param T3 (&minus;2.5479). At the same width T1 and nearly identical update count (8,293), LoopedHuginn T1 (3.44M) reaches <b>&minus;2.6223</b> with zero degradation, and LoopedWAMSearch T1 (3.84M, 7,948 updates) reaches <b>&minus;2.6119</b> (best checkpoint &minus;2.6289).</p>
+
+  <figure>
+    <img src="media/waymo_chinchilla_envelopes.png" alt="Waymo 2-OOM Chinchilla Iso-FLOP envelopes across 75 real WOMD runs and same-width T0-T4 divergence at 3e16 logical FLOPs.">
+    <figcaption>75 real WOMD imitation-learning runs (seed 17, B=512, max frontier compute rounding 0.109%). Metric is held-out dev composite action loss (Gaussian NLL + MSE &minus; 0.5 log 2&pi;; lower is better). Left: optimal per-budget envelopes with the 58/75 runs below &minus;1.15 shown (17 higher-loss/collapsed runs lie above the y-axis cap). Right: same-width T0&ndash;T4 comparison at 3&times;10<sup>16</sup> showing severe untied T0/T1 late-stage degradation under repeated data exposure versus zero degradation for LoopedHuginn T1.</figcaption>
+  </figure>
+
+  <details><summary>Complete 5-budget frontier table and top-budget same-width breakdown</summary><div class="fold">
+    <div class="tbl"><table id="t-waymo-env"><caption>Best final dev composite action loss per architecture and logical compute budget (3&times; forward GEMM+SDPA convention, seed 17). Floored minimum epoch equivalents bound repeated passes over 4,096 scenes (&le;77,824 chunks before validity filtering).</caption>
+      <thead><tr><th>Budget C</th><th>Untied best (params / loss / min ep)</th><th>LoopedHuginn best (params / loss / min ep)</th><th>LoopedWAMSearch best (params / loss / min ep)</th></tr></thead>
+      <tbody>
+        <tr><td>3&times;10<sup>14</sup></td><td>T0 (2.15M) &middot; &minus;2.0965 &middot; &ge;2.0 ep</td><td>T0 (0.87M) &middot; <b>&minus;2.1228</b> &middot; &ge;2.0 ep</td><td>T0 (0.97M) &middot; &minus;2.0924 &middot; &ge;1.9 ep</td></tr>
+        <tr><td>1&times;10<sup>15</sup></td><td>T0 (2.15M) &middot; <b>&minus;2.3176</b> &middot; &ge;6.7 ep</td><td>T0 (0.87M) &middot; &minus;2.3092 &middot; &ge;6.7 ep</td><td>T0 (0.97M) &middot; &minus;2.2994 &middot; &ge;6.5 ep</td></tr>
+        <tr><td>3&times;10<sup>15</sup></td><td>T0 (2.15M) &middot; &minus;2.5282 &middot; &ge;20.3 ep</td><td>T0 (0.87M) &middot; <b>&minus;2.5411</b> &middot; &ge;20.3 ep</td><td>T0 (0.97M) &middot; &minus;2.5253 &middot; &ge;19.5 ep</td></tr>
+        <tr><td>1&times;10<sup>16</sup></td><td>T1 (8.55M) &middot; &minus;2.5337 &middot; &ge;18.2 ep</td><td>T0 (0.87M) &middot; &minus;2.5293 (best &minus;2.609) &middot; &ge;67.7 ep</td><td>T1 (3.84M) &middot; <b>&minus;2.5396</b> &middot; &ge;17.4 ep</td></tr>
+        <tr class="first"><td>3&times;10<sup>16</sup></td><td>T3 (32.18M) &middot; &minus;2.5479 &middot; &ge;15.0 ep</td><td>T1 (3.44M) &middot; <b>&minus;2.6223</b> &middot; &ge;54.5 ep</td><td>T1 (3.84M) &middot; &minus;2.6119 (best <b>&minus;2.6289</b>) &middot; &ge;52.2 ep</td></tr>
+      </tbody></table></div>
+
+    <div class="tbl"><table id="t-waymo-t"><caption>Exact same-width final dev composite action loss at C = 3&times;10<sup>16</sup> logical FLOPs (seed 17).</caption>
+      <thead><tr><th>Width tier</th><th>Untied final (best)</th><th>LoopedHuginn final (best)</th><th>LoopedWAMSearch final (best)</th></tr></thead>
+      <tbody>
+        <tr><td>T0 (0.87&ndash;2.15M)</td><td>+4.0256 (&minus;2.4142)</td><td>+0.3869</td><td>&minus;0.2832</td></tr>
+        <tr class="first"><td>T1 (3.44&ndash;8.55M)</td><td>&minus;0.3746 (&minus;2.4246)</td><td><b>&minus;2.6223</b> (&minus;2.6223)</td><td>&minus;2.6119 (<b>&minus;2.6289</b>)</td></tr>
+        <tr><td>T2 (7.12&ndash;17.74M)</td><td>&minus;2.5220 (&minus;2.5678)</td><td><b>&minus;2.6067</b></td><td>&minus;2.6053</td></tr>
+        <tr><td>T3 (12.90&ndash;32.18M)</td><td><b>&minus;2.5479</b> (&minus;2.5479)</td><td>&minus;2.5002</td><td>&minus;2.4899</td></tr>
+        <tr><td>T4 (28.40&ndash;70.87M)</td><td>&minus;2.1256</td><td><b>&minus;2.2782</b></td><td>&minus;2.2748</td></tr>
+      </tbody></table></div>
+    <p>Note: Our Stage-2 script also records exploratory power-law inversions M(C) and a local fixed-K=4 parameter-ratio estimator. An independent audit confirmed the 5-point baseline inversion is unstable (assigning Untied 2.60&times; against itself at 3&times;10<sup>15</sup> and leaving 3&times;10<sup>16</sup> looped points below E<sub>u</sub> = &minus;2.591), so we withhold numerical compute-multiplier and Schwethelm-&phi; claims and report raw measured envelopes directly.</p>
+  </div></details>
+</section>
+
+<section id="waymo-roofline" class="sub">
+  <h3>JAX Scaling Book roofline optimization and hardware asymmetry</h3>
+  <p><b>Raising batch size to B=512 with uniform head_dim=64, fused RMSNorm, precomputed SDPA bias, and <code>torch.compile(mode="reduce-overhead")</code> pushed A100-40GB BF16 utilization to 50.2% MFU (156.8 TFLOP/s)&mdash;8.7&times; above 256d planTF's 5.8% MFU (and 8.0&ndash;12.5&times; across Stage-2A's 4.0&ndash;6.3% range).</b> All 15 configurations passed the revised whole-block analytical HBM roofline gate (4/15 exceed 40% MFU outright: Untied T3 42.0%, Untied T4 50.2%, Huginn T4 45.3%, WAMSearch T4 44.4%), while compiled custom <code>vec_sim</code> throughput reached 72,009 steps/s (native GPUDrive was unavailable on the runtime).</p>
+  <p><b>Matched logical FLOPs hide a real training-versus-serving hardware asymmetry, and lower open-loop action loss did not monotonically translate to pre-RL closed-loop driving.</b> At 3&times;10<sup>16</sup> logical FLOPs, the smaller T1 recurrent winners sit lower on the A100 roofline (22.5&ndash;23.5% MFU vs. 41.8% for Untied T3) and take <b>1.78&ndash;1.86&times; longer training wall-clock</b> (409s and 428s vs. 230s). At compiled Batch-1 A100 inference, LoopedHuginn T1 is <b>28% faster</b> (0.575 ms vs. 0.798 ms) whereas LoopedWAMSearch T1 is <b>39% slower</b> (1.111 ms). Pre-RL 256-scene dev safe completions in custom <code>vec_sim</code> were mixed: Huginn T1 15.23% (39/256) &lt; Untied T3 17.58% (45/256) &lt; WAMSearch T1 21.88% (56/256).</p>
+
+  <figure>
+    <img src="media/waymo_roofline_and_tradeoffs.png" alt="JAX Scaling Book A100-40GB BF16 roofline reaching 50.2% MFU alongside normalized systems trade-offs at 3e16 logical FLOPs.">
+    <figcaption>Left: A100-40GB BF16 roofline across T0&ndash;T4 (B=512 compiled vs. B=512 eager BF16; analytical whole-block HBM bytes, not hardware counters) compared against Stage-2A planTF. Right: normalized systems trade-off at 3&times;10<sup>16</sup> relative to Untied T3 (1.0&times;) showing parameter compression, slower training wall-clock, asymmetric Batch-1 compiled latency, and mixed pre-RL dev completions.</figcaption>
+  </figure>
+
+  <details><summary>Exact A100 qualification MFU, compiled latency, and 3&times;10<sup>16</sup> trade-off table</summary><div class="fold">
+    <div class="tbl"><table id="t-waymo-sys"><caption>Measured A100-SXM4-40GB Stage-0 qualification (B=512, mode="reduce-overhead", fused EFFICIENT SDPA) and Stage-2 3&times;10<sup>16</sup> frontier winner trade-offs.</caption>
+      <thead><tr><th>3&times;10<sup>16</sup> winner</th><th>Unique N</th><th>Updates</th><th>Train sec</th><th>Train MFU</th><th>Compiled B1</th><th>CUDA-Graph B1</th><th>Eager B1</th><th>Pre-RL dev safe</th></tr></thead>
+      <tbody>
+        <tr><td>UntiedChinchilla T3</td><td>32.18M</td><td>2,281</td><td><b>230.0s</b></td><td><b>41.8%</b> (130.4 TF/s)</td><td>0.798 ms</td><td>1.407 ms</td><td><b>13.55 ms</b></td><td>17.58% (45/256)</td></tr>
+        <tr class="first"><td>LoopedHuginn T1</td><td><b>3.44M</b></td><td>8,293</td><td>409.1s (1.78&times;)</td><td>23.5% (73.3 TF/s)</td><td><b>0.575 ms</b> (&minus;28%)</td><td><b>1.287 ms</b></td><td>15.03 ms</td><td>15.23% (39/256)</td></tr>
+        <tr><td>LoopedWAMSearch T1</td><td>3.84M</td><td>7,948</td><td>428.1s (1.86&times;)</td><td>22.5% (70.1 TF/s)</td><td>1.111 ms (+39%)</td><td>2.147 ms</td><td>22.13 ms</td><td><b>21.88%</b> (56/256)</td></tr>
+      </tbody></table></div>
+    <p>Stage-0 T4 qualification BF16 MFU (312 TFLOP/s peak): Untied T4 50.25% (156.8 TFLOP/s), LoopedHuginn T4 45.32% (141.4 TFLOP/s), LoopedWAMSearch T4 44.39% (138.5 TFLOP/s). Stage-0 latency numbers are architecture-level means over random inputs (no p95/p99 or perception overhead). Stage-3 eager 2M-transition RL and Stage-4 1,000-scene cold Pareto exhausted the single Colab Pro A100 unit balance before completion; all 4 frontier Stage-2 checkpoints are archived locally.</p>
+  </div></details>
+</section>
+</section>
+
 <section id="rl" class="group">
   <h2>Closed-Loop RL</h2>
 <section id="gspo" class="sub">
@@ -678,7 +739,8 @@ td small{display:block;font-size:13.5px;line-height:1.3;color:var(--muted)}
     <li><b>Looping clearly wins under equal parameters.</b> At 5.65M weights (256d), four loops beat shallow depth by +5.16 pp on Test14-hard ([+1.79, +8.81]); at 1.43M weights (128d), four loops beat shallow depth by +8.70 pp on Test14-random ([+4.02, +13.38]).</li>
     <li><b>At exact Iso-FLOP parity, looping buys 75% core compression and tighter seed variance, not a proven accuracy win.</b> Across three seeds on all three suites, Tied-Fixed K=4 tracks Untied-IsoFLOP within nominal 95% CIs while reducing Test14-hard seed SD by 2.8&times;.</li>
     <li><b>Naive deeper iteration and variance-based routing do not automatically scale.</b> Running trained depth K=8 drops accuracy by 4.1 pp on both nuPlan suites, and decoder-variance routing leaves 84&ndash;90% of decisions at K=4 without transferring to Test14-hard.</li>
-    <li><b>Pure-ML planning still trails classical closed-loop baselines and sits below the hardware roofline.</b> Live PDM-Closed (90.1 / 75.2 / 41.8%) and IDM (75.4 / 62.3 / 31.5%) remain ahead, while B=64 / D=256 training achieves 4&ndash;6% BF16 MFU. Addressing both requires wider compute-bound scaling envelopes and world-model-guided iteration.</li>
+    <li><b>On real WOMD across 2 orders of magnitude in compute (seed 17, 4,096 scenes), looping beats untied depth on repeated-exposure action loss at 88&ndash;89% fewer weights&mdash;with clear systems trade-offs.</b> At 3&times;10<sup>16</sup> matched logical FLOPs, LoopedHuginn T1 (&minus;2.622, 3.44M) and LoopedWAMSearch T1 (&minus;2.612, 3.84M) beat UntiedChinchilla T3 (&minus;2.548, 32.18M) and avoid Untied T1's +2.05 degradation at nearly identical updates (8,304 vs. 8,293), while requiring 1.78&ndash;1.86&times; longer training time and showing mixed pre-RL dev completions (15.2% vs. 17.6% vs. 21.9%).</li>
+    <li><b>Pure-ML planning still trails classical closed-loop baselines, while roofline engineering unlocks 8.0&ndash;12.5&times; higher GPU utilization.</b> Live PDM-Closed (90.1 / 75.2 / 41.8%) and IDM (75.4 / 62.3 / 31.5%) remain ahead on nuPlan, and scaling from B=64/D=256 planTF (4.0&ndash;6.3% MFU) to B=512 compiled Waymo transformers raised A100 BF16 utilization to 44.4&ndash;50.2% MFU (156.8 TFLOP/s).</li>
   </ul>
 </section>
 
@@ -691,6 +753,7 @@ td small{display:block;font-size:13.5px;line-height:1.3;color:var(--muted)}
       <li><b>Nominal interval interpretation:</b> All 95% CIs are nominal 10,000-resample log-clustered intervals without multiple-comparison adjustment. Multi-seed intervals average paired scenario deltas across observed seeds before resampling logs, quantifying evaluation uncertainty conditional on those seeds rather than across-seed variance.</li>
       <li><b>Vendor interPlan off-lane guard patch:</b> We applied a +32 / &minus;19 line guard (vendor_interplan_nonetype_guard.patch, SHA 6887fb3e) to interPlan's agents_modifier.py to prevent NoneType crashes when ego_current_lane is None, introducing a 50 m Euclidean off-lane pedestrian activation fallback. The 60/80 subset excluding jaywalking_pedestrian and approaching_construction_zone is disclosed above.</li>
       <li><b>Stage-2B RL scope and local artifacts:</b> Stage-2B RL receipts record status="running" after Iteration-2 rollout collection began, with zero held-out RL re-evaluation. Checkpoint .pt weights and raw RL rollout tensors are archived off-host; local verification rehashed all local JSON/JSONL receipts and recorded SHA-256 sidecars.</li>
+      <li><b>Waymo 2-OOM Chinchilla scope and audit disclosures:</b> The 75-run WOMD sweep is single-seed (17), uses repeated draws over 4,096 finite training scenes (&ge;52.2 and &ge;54.5 minimum epoch equivalents at 3&times;10<sup>16</sup>, not fresh-data scaling), and bundles weight sharing with prelude/coda, anchor reinjection, sinusoidal iteration embeddings, 1/&radic;K residual scaling, and 4-depth supervision (not isolated weight sharing alone). Dev and cold splits have zero scenario-ID overlap but share 118 parent TFRecord shards. Pre-RL dev completions use custom <code>waymo_chinchilla_loop.vec_sim</code> (native GPUDrive unavailable). Stage-0 15/15 qualification used a revised analytical whole-block HBM threshold (4/15 exceed 40% MFU; no hardware HBM counters). Stage-3 eager 2M-transition RL and Stage-4 1,000-scene cold Pareto exhausted the single Colab Pro A100 balance before completion, so cold-test Waymo rollout claims are withheld.</li>
     </ul>
   </div></details>
 </section>
@@ -719,7 +782,13 @@ Stage-2B H3 Parent Checkpoint SHA-256            : 35b2fe629e5903339d401ed834f24
 Live PDM-Closed (Random / Hard / interPlan)      : 763b567c96f3 / aa8483fce689 / dcc366bc3786
 Live IDM        (Random / Hard / interPlan)      : c7eac51336ee / 5a1203fb4114 / 88f18ea9b2d8
 Vendor interPlan Off-Lane Guard Patch            : 6887fb3e2966f5fdd3cc869cd8695a19f3ea8e399170f30d9e172cfa1bc5438b
-Train / Val Log Split Digests (797 / 16 logs)    : e0ac5155d3b8... / 17f653c7ba1c...</pre>
+Train / Val Log Split Digests (797 / 16 logs)    : e0ac5155d3b8... / 17f653c7ba1c...
+Waymo Stage 0-2 Audit Scope (01a2cf50)           : 4/4 canonical JSON seals, 75/75 record seals + linkage,
+                                                   source hash c89efeb8..., 4096/256/1000 zero scene overlap
+Waymo Stage-0 Roofline Receipt (B=512, 15/15)    : 718a2044295f6999a49705a10b7cd304b1416c876aab14e01797dd97ac9729cf
+Waymo Stage-0 Baseline Receipt (B=256, 4/15)     : 46f2b635741511944214c67d70092bd62ac16897c961099d8cbbc6c1347b8a22
+Waymo Stage-1 Split Manifest (4096/256/1000)     : bfaae82c9a614458dcce5b52735f9e94b937f6f94e25ecfcad69fdf407630902
+Waymo Stage-2 75-Run Envelope Receipt            : 12bcd42fd48bf4b995305134f38a65c7c3ec07af0483075488f42b2f869b586f</pre>
   </div></details>
 </section>
 
