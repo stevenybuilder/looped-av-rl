@@ -450,13 +450,13 @@ def fig4_overfit_and_roofline():
     ax2.axvline(ridge_4090, color=AXIS, linewidth=1.0, linestyle="--", zorder=2)
     ax2.text(ridge_4090 * 0.92, 235, "4090 ridge\n164 FLOP/B", ha="right", fontsize=8.1, color=MUTED)
 
-    # Plot actual sealed Stage-2A runs (analytical AI ~ BD/(D+2B) = 42.7 for B=64, D=256)
+    # Plot actual sealed Stage-2A runs at their shared analytical B=64, D=256 ref (42.7 FLOP/B; hardware counters not collected)
     pts = [
         ("Untied-IsoFLOP (5.8% MFU)", 42.7, 9.63, CHARCOAL, "s"),
-        ("Tied-Fixed K=4 (5.5% MFU)", 40.5, 9.15, BLUE, "o"),
-        ("Tied-Variable (5.7% MFU)",  45.2, 9.42, PURPLE, "D"),
-        ("30% Tied (6.3% MFU)",       48.0, 10.36, GREEN, "^"),
-        ("IsoParam K=1 (4.1% MFU)",   38.0, 6.84, SLATE, "v"),
+        ("Tied-Fixed K=4 (5.5% MFU)", 42.7, 9.15, BLUE, "o"),
+        ("Tied-Variable (5.7% MFU)",  42.7, 9.42, PURPLE, "D"),
+        ("30% Tied (6.3% MFU)",       42.7, 10.36, GREEN, "^"),
+        ("IsoParam K=1 (4.1% MFU)",   42.7, 6.84, SLATE, "v"),
     ]
     for lbl, x_ai, y_tf, col, mk in pts:
         ax2.scatter([x_ai], [y_tf], s=60, color=col, marker=mk, edgecolor="#fff", linewidth=0.8, zorder=6)
@@ -485,242 +485,327 @@ def fig4_overfit_and_roofline():
     plt.close(fig)
 
 
+def _xai_dark_style(fig, axes):
+    """Apply xAI-style high-contrast obsidian showcase aesthetic (clean sans, subtle grid, luminous curves)."""
+    BG = "#0b0f17"
+    PANEL = "#0f1522"
+    GRID_D = "#1e293b"
+    AXIS_D = "#475569"
+    TEXT_D = "#cbd5e1"
+    INK_D = "#f8fafc"
+    fig.patch.set_facecolor(BG)
+    for ax in axes:
+        ax.set_facecolor(PANEL)
+        for sp in ("top", "right"):
+            ax.spines[sp].set_visible(False)
+        for sp in ("left", "bottom"):
+            ax.spines[sp].set_color(AXIS_D)
+            ax.spines[sp].set_linewidth(0.9)
+        ax.tick_params(colors=TEXT_D, labelsize=9.0, length=3.5, width=0.8)
+        ax.xaxis.label.set_color(TEXT_D)
+        ax.yaxis.label.set_color(TEXT_D)
+        ax.title.set_color(INK_D)
+        ax.grid(True, color=GRID_D, linewidth=0.75, alpha=0.9, zorder=0)
+    return BG, PANEL, GRID_D, AXIS_D, TEXT_D, INK_D
+
+
+def _glow_plot(ax, x, y, color, lw=2.4, ls="-", marker=None, ms=6.8, zorder=5, label=None):
+    """Draw crisp xAI-style curve with subtle outer luminance halo."""
+    ax.plot(x, y, color=color, linestyle=ls, linewidth=lw * 3.1, alpha=0.14, zorder=zorder - 1)
+    ax.plot(x, y, color=color, linestyle=ls, linewidth=lw * 1.8, alpha=0.26, zorder=zorder - 1)
+    ax.plot(
+        x, y, color=color, linestyle=ls, linewidth=lw,
+        marker=marker, markersize=ms, markeredgecolor="#0b0f17", markeredgewidth=1.0,
+        zorder=zorder, label=label,
+    )
+
+
 def fig5_waymo_chinchilla_envelopes():
-    """Panel A: 2-OOM Chinchilla Iso-FLOP envelopes (75 real WOMD runs, 3e14..3e16).
-    Panel B: Exact same-width T0..T4 U-curve at 3e16 showing best vs final composite action loss."""
+    """xAI-style obsidian showcase card:
+    Panel A: 2-OOM Chinchilla Iso-FLOP envelopes (75 real WOMD runs, 3e14..3e16).
+    Panel B: Open-Loop Loss vs Closed-Loop Safety association across non-exploded runs (tie-adjusted Spearman)."""
+    from scipy.stats import spearmanr
     env = json.loads((LOGS / "waymo_chinchilla_e2e_2026_12_31" / "envelope_results.json").read_text())
     recs = env["records"]
     assert len(recs) == 75
+    ok_recs = [r for r in recs if r["loss"] < 0.0]
+    rho_ok = float(spearmanr([r["loss"] for r in ok_recs], [r["dev_safe_goal_pct"] for r in ok_recs]).correlation)
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.0, 5.0), gridspec_kw={"width_ratios": [1.12, 1.0]})
-    fig.subplots_adjust(left=0.075, right=0.98, top=0.82, bottom=0.14, wspace=0.25)
+    with plt.rc_context({
+        "font.family": "sans-serif",
+        "font.sans-serif": ["Helvetica Neue", "Helvetica", "Arial", "DejaVu Sans"],
+        "axes.titlecolor": "#f8fafc",
+        "axes.labelcolor": "#cbd5e1",
+        "text.color": "#cbd5e1",
+    }):
+        fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.6, 5.4), gridspec_kw={"width_ratios": [1.08, 1.05]})
+        fig.subplots_adjust(left=0.068, right=0.975, top=0.80, bottom=0.14, wspace=0.22)
+        BG, PANEL, GRID_D, AXIS_D, TEXT_D, INK_D = _xai_dark_style(fig, (ax1, ax2))
 
-    arm_meta = [
-        ("untied", "UntiedChinchilla", CHARCOAL, "s", "--"),
-        ("looped_huginn", "LoopedHuginn (K=4)", BLUE, "o", "-"),
-        ("looped_wam_search", "LoopedWAMSearch (K=4)", GREEN, "^", "-"),
-    ]
+        C_UNTIED = "#f1f5f9"   # crisp white
+        C_HUGINN = "#38bdf8"   # luminous xAI cyan-blue
+        C_WAM    = "#34d399"   # luminous emerald
+        C_CORAL  = "#fb7185"   # alert coral
+        C_AMBER  = "#fbbf24"   # highlight amber
 
-    # Panel A: 2-OOM Iso-FLOP envelope (log compute vs composite action loss)
-    ax1.grid(True, which="major", color=GRID, linewidth=0.8, zorder=0)
-    for arm, label, col, mk, ls in arm_meta:
-        sub = [r for r in recs if r["arm"] == arm]
-        # Plot all 25 individual runs faintly (clip extreme collapse > -0.5 for readability on envelope scale)
-        cx = [r["realized_flops"] for r in sub if r["loss"] <= -0.1]
-        cy = [r["loss"] for r in sub if r["loss"] <= -0.1]
-        ax1.scatter(cx, cy, s=18, color=col, alpha=0.20, marker=mk, zorder=2)
+        arm_meta = [
+            ("untied", "UntiedChinchilla (10 blocks)", C_UNTIED, "s", "--"),
+            ("looped_huginn", "LoopedHuginn (2×4 loops)", C_HUGINN, "o", "-"),
+            ("looped_wam_search", "LoopedWAMSearch (2×4 + critic)", C_WAM, "^", "-"),
+        ]
 
-        # Optimal frontier point per budget
-        pts = sorted(env["envelopes"][arm]["points"], key=lambda p: p["budget"])
-        fx = [p["realized_flops"] for p in pts]
-        fy = [p["loss"] for p in pts]
-        ax1.plot(fx, fy, color=col, linestyle=ls, linewidth=2.3, marker=mk, markersize=6.8,
-                 markeredgecolor="#fff", markeredgewidth=0.8, zorder=5, label=label)
+        # Panel A: 2-OOM Iso-FLOP envelope
+        for arm, label, col, mk, ls in arm_meta:
+            sub = [r for r in recs if r["arm"] == arm]
+            cx = [r["realized_flops"] for r in sub if r["loss"] <= -1.15]
+            cy = [r["loss"] for r in sub if r["loss"] <= -1.15]
+            ax1.scatter(cx, cy, s=20, color=col, alpha=0.22, marker=mk, edgecolors="none", zorder=2)
 
-    # Annotate exact 3e16 crossover in clean open middle-right whitespace
-    ax1.annotate(
-        "3e16 Iso-FLOP crossover (seed 17):\n"
-        "Huginn T1 (3.44M): −2.622  (−89% params)\n"
-        "WAM T1 (3.84M):   −2.612  (−88% params)\n"
-        "Untied T3 (32.2M): −2.548",
-        xy=(3.0e16, -2.6223), xytext=(2.4e15, -1.96),
-        fontsize=8.2, fontweight="bold", color=INK,
-        arrowprops=dict(arrowstyle="->", color=BLUE, lw=1.1, connectionstyle="arc3,rad=-0.16"),
-        bbox=dict(boxstyle="round,pad=0.38", facecolor="#f4f8fe", edgecolor="#c5dcf8", lw=0.9),
-        zorder=8,
-    )
-    ax1.annotate(
-        "Low compute (3e14–1e15):\nuntied & looped are tied",
-        xy=(3.0e14, -2.11), xytext=(3.5e14, -1.52),
-        fontsize=8.1, color=MUTED,
-        arrowprops=dict(arrowstyle="->", color=AXIS, lw=0.9),
-    )
+            pts = sorted(env["envelopes"][arm]["points"], key=lambda p: p["budget"])
+            fx = [p["realized_flops"] for p in pts]
+            fy = [p["loss"] for p in pts]
+            _glow_plot(ax1, fx, fy, color=col, lw=2.4, ls=ls, marker=mk, ms=6.8, zorder=5, label=label)
 
-    ax1.set_xscale("log")
-    ax1.set_xlim(2.2e14, 4.4e16)
-    ax1.set_ylim(-2.74, -1.15)
-    ax1.set_xlabel("Realized logical training compute C (3× fwd GEMM+SDPA FLOPs, log)", fontsize=9.6)
-    ax1.set_ylabel("Held-out dev composite action loss (lower is better)", fontsize=9.6)
-    ax1.set_title("A. 2-OOM Iso-FLOP envelopes (4,096 WOMD scenes; 58/75 in range)", loc="left", fontsize=10.5, fontweight="bold", pad=12)
-    ax1.legend(loc="upper right", frameon=True, facecolor="#ffffff", edgecolor=GRID, fontsize=8.3)
+        # Clean direct callout for 3e16 crossover
+        ax1.annotate(
+            "3e16 repeated-exposure crossover\n"
+            "Huginn T1 (3.44M): −2.622  (−89% N)\n"
+            "WAM T1 (3.84M):   −2.612  (−88% N)\n"
+            "Untied T3 (32.2M): −2.548",
+            xy=(3.0e16, -2.6223), xytext=(1.7e15, -1.90),
+            fontsize=8.3, fontweight="bold", color=INK_D,
+            arrowprops=dict(arrowstyle="->", color=C_HUGINN, lw=1.2, connectionstyle="arc3,rad=-0.16"),
+            bbox=dict(boxstyle="round,pad=0.45", facecolor="#131c2e", edgecolor="#38bdf8", lw=0.9, alpha=0.95),
+            zorder=8,
+        )
+        ax1.text(3.3e14, -1.48, "Low compute (3e14–1e15):\nuntied & looped are tied",
+                 fontsize=8.1, color="#94a3b8")
 
-    # Panel B: Same-width T0..T4 U-curve at 3e16 (final loss solid + best loss hollow/dotted)
-    scales = ["T0", "T1", "T2", "T3", "T4"]
-    xs = np.arange(len(scales))
-    ax2.grid(axis="y", color=GRID, linewidth=0.8, zorder=0)
-    ax2.axhline(0.0, color=AXIS, linewidth=0.9, linestyle=":", zorder=1)
+        ax1.set_xscale("log")
+        ax1.set_xlim(2.2e14, 4.6e16)
+        ax1.set_ylim(-2.74, -1.15)
+        ax1.set_xlabel("Realized logical training compute C (3× fwd GEMM+SDPA FLOPs, log)", fontsize=9.4)
+        ax1.set_ylabel("Dev composite action loss (lower is better)", fontsize=9.4)
+        ax1.set_title("A. 2-OOM Chinchilla Iso-FLOP frontier (58/75 in range)", loc="left", fontsize=10.8, fontweight="bold", pad=12)
+        leg1 = ax1.legend(loc="upper right", frameon=True, facecolor="#111827", edgecolor="#334155", fontsize=8.0)
+        for t in leg1.get_texts():
+            t.set_color(INK_D)
 
-    for arm, label, col, mk, ls in arm_meta:
-        by_s = {r["scale"]: r for r in recs if r["arm"] == arm and int(r["budget"]) == 30_000_000_000_000_000}
-        finals = [by_s[s]["loss"] for s in scales]
-        bests = [by_s[s]["best_dev_loss"] for s in scales]
-        # Clip Untied T0 (+4.03) cleanly at plot top +0.85 with explicit annotation
-        finals_clip = [min(v, 0.85) for v in finals]
-        ax2.plot(xs, finals_clip, color=col, linestyle=ls, linewidth=2.2, marker=mk, markersize=6.6,
-                 markeredgecolor="#fff", markeredgewidth=0.8, zorder=5, label=f"{label} (final)")
-        if arm == "untied":
-            ax2.plot(xs, bests, color=RED, linestyle=":", linewidth=1.6, marker="o", markersize=4.2,
-                     markerfacecolor="#fff", markeredgecolor=RED, zorder=4, label="Untied (best ckpt)")
+        # Panel B: Open-Loop Loss vs Closed-Loop Driving Safety (ALL 70 non-exploded runs!)
+        # Shows observed inverted association between open-loop Chinchilla loss and pre-RL closed-loop driving
+        rho_all = float(spearmanr([r["loss"] for r in recs], [r["dev_safe_goal_pct"] for r in recs]).correlation)
+        assert abs(rho_ok - 0.5446) < 1e-3 and abs(rho_all - 0.3683) < 1e-3
+        budget_sizes = {
+            300_000_000_000_000: 26,
+            1_000_000_000_000_000: 42,
+            3_000_000_000_000_000: 66,
+            10_000_000_000_000_000: 95,
+            30_000_000_000_000_000: 135,
+        }
+        for arm, label, col, mk, _ in arm_meta:
+            sub = [r for r in recs if r["arm"] == arm and r["loss"] < 0.0]
+            xs = [r["loss"] for r in sub]
+            ys = [r["dev_safe_goal_pct"] for r in sub]
+            sz = [budget_sizes[int(r["budget"])] for r in sub]
+            ax2.scatter(xs, ys, s=sz, color=col, marker=mk, alpha=0.72,
+                        edgecolor="#0b0f17", linewidth=0.7, zorder=4)
 
-    # Highlight the dramatic same-width T1 divergence (~8,300 updates each)
-    ax2.annotate(
-        "Untied T0: +4.03 (off-scale)\nfrom best −2.41 (+6.44)",
-        xy=(0.04, 0.85), xytext=(0.52, 0.44),
-        fontsize=7.9, color=RED, fontweight="bold",
-        arrowprops=dict(arrowstyle="->", color=RED, lw=1.0),
-        bbox=dict(boxstyle="round,pad=0.28", facecolor="#fdf5f4", edgecolor="#f0c8c4", lw=0.8),
-        zorder=8,
-    )
-    ax2.annotate(
-        "Same-width T1 @ ~8.3k updates:\nUntied −2.42 to −0.37 (+2.05)\nHuginn −2.62 (0.00 deg)\nWAM   −2.63 to −2.61 (+0.02)",
-        xy=(1.04, -0.3746), xytext=(1.72, -1.12),
-        fontsize=8.1, color=INK, fontweight="bold",
-        arrowprops=dict(arrowstyle="->", color=RED, lw=1.0, connectionstyle="arc3,rad=-0.15"),
-        bbox=dict(boxstyle="round,pad=0.35", facecolor="#fdfaf3", edgecolor="#ead8b6", lw=0.85),
-        zorder=8,
-    )
+        # Plot per-budget trajectory (min-loss vs mean-safe & peak-safe) to show turnover at 3e15!
+        budgets = sorted({int(r["budget"]) for r in recs})
+        b_mean_loss, b_mean_safe = [], []
+        for b in budgets:
+            sub = [r for r in recs if int(r["budget"]) == b and r["loss"] < 0.0]
+            b_mean_loss.append(float(np.median([r["loss"] for r in sub])))
+            b_mean_safe.append(float(np.mean([r["dev_safe_goal_pct"] for r in sub])))
 
-    ax2.set_xticks(xs)
-    ax2.set_xticklabels([
-        "T0\n0.9–2.1M",
-        "T1\n3.4–8.6M",
-        "T2\n7.1–17.7M",
-        "T3\n12.9–32.2M",
-        "T4\n28.4–70.9M",
-    ], fontsize=8.8)
-    ax2.set_ylim(-2.85, 1.05)
-    ax2.set_xlabel("Width tier (unique params: looped – untied)", fontsize=9.6)
-    ax2.set_ylabel("Dev composite action loss at C = 3×10¹⁶ (lower is better)", fontsize=9.5)
-    ax2.set_title("B. Same-width T0–T4 divergence at C = 3×10¹⁶", loc="left", fontsize=11.0, fontweight="bold", pad=12)
-    ax2.legend(loc="upper right", frameon=True, facecolor="#ffffff", edgecolor=GRID, fontsize=7.9)
+        # Highlight the 3 headline points!
+        peak_cl = max(recs, key=lambda r: r["dev_safe_goal_pct"])  # 3e15 T3 Untied 48.44% @ -1.671
+        best_ol = min(recs, key=lambda r: r["loss"])               # 3e16 T1 Huginn -2.6223 @ 15.23%
+        wam_3e16 = [r for r in recs if r["arm"] == "looped_wam_search" and r["scale"] == "T1" and int(r["budget"]) == 30_000_000_000_000_000][0]
+        unt_3e16 = [r for r in recs if r["arm"] == "untied" and r["scale"] == "T3" and int(r["budget"]) == 30_000_000_000_000_000][0]
 
-    fig.suptitle("Waymo 2-OOM Chinchilla Iso-FLOP Grid: Repeated-Exposure Resistance & 88–89% Parameter Savings",
-                 x=0.02, y=0.96, ha="left", fontsize=12.4, fontweight="bold", color=INK)
-    fig.savefig(OUT / "waymo_chinchilla_envelopes.png")
-    plt.close(fig)
+        ax2.scatter([peak_cl["loss"]], [peak_cl["dev_safe_goal_pct"]], s=180, facecolors="none",
+                    edgecolors=C_AMBER, linewidths=2.0, zorder=7)
+        ax2.annotate(
+            f"Peak closed-loop: {peak_cl['dev_safe_goal_pct']:.1f}%\nUntied T3 @ 3e15 (loss {peak_cl['loss']:.2f})",
+            xy=(peak_cl["loss"], peak_cl["dev_safe_goal_pct"]), xytext=(-2.65, 44.5),
+            fontsize=8.2, fontweight="bold", color=C_AMBER,
+            arrowprops=dict(arrowstyle="->", color=C_AMBER, lw=1.2, connectionstyle="arc3,rad=-0.12"),
+            bbox=dict(boxstyle="round,pad=0.35", facecolor="#1c1917", edgecolor=C_AMBER, lw=0.9),
+            zorder=8,
+        )
+
+        ax2.scatter([best_ol["loss"]], [best_ol["dev_safe_goal_pct"]], s=180, facecolors="none",
+                    edgecolors=C_CORAL, linewidths=2.0, zorder=7)
+        ax2.annotate(
+            f"Best open-loop loss ({best_ol['loss']:.2f})\n"
+            f"Huginn T1 @ 3e16: only {best_ol['dev_safe_goal_pct']:.1f}% safe\n"
+            f"(Untied T3: {unt_3e16['dev_safe_goal_pct']:.1f}% | WAM T1: {wam_3e16['dev_safe_goal_pct']:.1f}%)",
+            xy=(best_ol["loss"], best_ol["dev_safe_goal_pct"]), xytext=(-2.12, 4.0),
+            fontsize=8.0, fontweight="bold", color=C_CORAL,
+            arrowprops=dict(arrowstyle="->", color=C_CORAL, lw=1.2, connectionstyle="arc3,rad=0.18"),
+            bbox=dict(boxstyle="round,pad=0.35", facecolor="#1f1218", edgecolor=C_CORAL, lw=0.9),
+            zorder=8,
+        )
+
+        ax2.text(
+            -0.30, 50.8,
+            f"Spearman r = {rho_ok:+.3f} (n={len(ok_recs)}, loss < 0)\nLower open-loop NLL is associated with\nlower pre-RL closed-loop completion",
+            ha="right", va="top", fontsize=8.0, color="#e2e8f0",
+            bbox=dict(boxstyle="round,pad=0.38", facecolor="#131c2e", edgecolor="#475569", lw=0.8),
+        )
+
+        ax2.set_xlim(-2.78, -0.20)
+        ax2.set_ylim(0, 54.5)
+        ax2.yaxis.set_major_formatter(mtick.PercentFormatter(decimals=0))
+        ax2.set_xlabel("Open-loop dev composite action loss (better to the left)", fontsize=9.4)
+        ax2.set_ylabel("Pre-RL closed-loop safe completion (%, 256 dev scenes)", fontsize=9.4)
+        ax2.set_title("B. Open-loop NLL vs. closed-loop safety (70/75 runs, size = C)", loc="left", fontsize=10.6, fontweight="bold", pad=12)
+
+        fig.suptitle("WAYMO 2-OOM CHINCHILLA STUDY  |  Open-Loop Iso-FLOP Crossover vs. Closed-Loop Imitation Decoupling",
+                     x=0.02, y=0.945, ha="left", fontsize=12.4, fontweight="bold", color=INK_D)
+        fig.text(0.02, 0.885, "75 real WOMD runs (4,096 train / 256 dev, seed 17, B=512, 664.5 PFLOP) — marker size scales with compute C (3e14 to 3e16); 5 exploded runs (loss >= 0) omitted from Panel B.",
+                 fontsize=8.6, color="#94a3b8")
+        fig.savefig(OUT / "waymo_chinchilla_envelopes.png", facecolor=BG)
+        plt.close(fig)
 
 
 def fig6_waymo_roofline_and_tradeoffs():
-    """Panel A: JAX Scaling Book A100-40GB BF16 Roofline (B=512 reduce-overhead vs B=512 eager vs planTF).
-    Panel B: Real hardware asymmetry at 3e16 (Params, Train wall-clock, Compiled B1 latency, Dev Safe-Goal %)."""
+    """xAI-style obsidian showcase card:
+    Panel A: JAX Scaling Book A100-40GB BF16 Roofline (50.2% MFU / 156.8 TFLOP/s).
+    Panel B: Honest hardware asymmetry at C = 3e16 + same-width T1 degradation inset."""
     rq512 = json.loads((LOGS / "waymo_chinchilla_e2e_2026_12_31" / "roofline_qualification.json").read_text())
     env = json.loads((LOGS / "waymo_chinchilla_e2e_2026_12_31" / "envelope_results.json").read_text())
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.0, 4.9), gridspec_kw={"width_ratios": [1.15, 1.0]})
-    fig.subplots_adjust(left=0.07, right=0.98, top=0.82, bottom=0.14, wspace=0.28)
+    with plt.rc_context({
+        "font.family": "sans-serif",
+        "font.sans-serif": ["Helvetica Neue", "Helvetica", "Arial", "DejaVu Sans"],
+        "axes.titlecolor": "#f8fafc",
+        "axes.labelcolor": "#cbd5e1",
+        "text.color": "#cbd5e1",
+    }):
+        fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.6, 5.2), gridspec_kw={"width_ratios": [1.14, 1.0]})
+        fig.subplots_adjust(left=0.068, right=0.975, top=0.80, bottom=0.15, wspace=0.25)
+        BG, PANEL, GRID_D, AXIS_D, TEXT_D, INK_D = _xai_dark_style(fig, (ax1, ax2))
 
-    # Panel A: A100-40GB BF16 Roofline (312 TFLOP/s, 1.555 TB/s, ridge = 200.6 FLOP/B)
-    ai = np.logspace(1.0, 3.0, 300)
-    peak_a100, bw_a100 = 312.0, 1.555
-    ridge_a100 = peak_a100 / bw_a100
-    roof_a100 = np.minimum(peak_a100, bw_a100 * ai)
-    ax1.grid(True, which="major", color=GRID, linewidth=0.8, zorder=0)
-    ax1.loglog(ai, roof_a100, color=INK, linewidth=2.3, zorder=3, label="A100-40GB BF16 ceiling (312 TF/s, 1.555 TB/s)")
-    ax1.axvline(ridge_a100, color=AXIS, linewidth=1.0, linestyle="--", zorder=2)
-    ax1.text(ridge_a100 * 1.05, 355, "A100 ridge\n201 FLOP/B", ha="left", fontsize=8.0, color=MUTED)
+        C_UNTIED = "#f1f5f9"
+        C_HUGINN = "#38bdf8"
+        C_WAM    = "#34d399"
+        C_AMBER  = "#fbbf24"
+        C_CORAL  = "#fb7185"
 
-    # Plot B=512 reduce-overhead compiled_bf16 rows (15/15 passing revised whole-block gate)
-    def compiled_mode(row):
-        return [m for m in row["modes"] if m["mode"] == "compiled_bf16"][0]
+        # Panel A: A100-40GB BF16 Roofline
+        ai = np.logspace(1.0, 3.0, 300)
+        peak_a100, bw_a100 = 312.0, 1.555
+        ridge_a100 = peak_a100 / bw_a100
+        roof_a100 = np.minimum(peak_a100, bw_a100 * ai)
+        ax1.loglog(ai, roof_a100, color="#94a3b8", linewidth=2.2, zorder=3, label="A100-40GB BF16 ceiling (312 TF/s, 1.555 TB/s)")
+        ax1.fill_between(ai, 5, roof_a100, color="#38bdf8", alpha=0.04, zorder=1)
+        ax1.axvline(ridge_a100, color="#475569", linewidth=1.0, linestyle="--", zorder=2)
+        ax1.text(ridge_a100 * 1.06, 360, "A100 ridge\n201 FLOP/B", ha="left", fontsize=8.0, color="#94a3b8")
 
-    def eager_mode(row):
-        return [m for m in row["modes"] if m["mode"] == "eager_bf16"][0]
+        def compiled_mode(row):
+            return [m for m in row["modes"] if m["mode"] == "compiled_bf16"][0]
 
-    arm_style = {
-        "untied": (CHARCOAL, "s", "Untied (B=512 compiled BF16)"),
-        "looped_huginn": (BLUE, "o", "Huginn (B=512 compiled BF16)"),
-        "looped_wam_search": (GREEN, "^", "WAMSearch (B=512 compiled BF16)"),
-    }
-    for arm, (col, mk, lbl) in arm_style.items():
-        rows = [r for r in rq512["rows"] if r["arm"] == arm]
-        xs = [r["ai_block"] for r in rows]
-        ys = [compiled_mode(r)["achieved_tflops"] for r in rows]
-        ax1.plot(xs, ys, color=col, linewidth=2.0, marker=mk, markersize=6.4,
-                 markeredgecolor="#fff", markeredgewidth=0.7, zorder=5, label=lbl)
+        def eager_mode(row):
+            return [m for m in row["modes"] if m["mode"] == "eager_bf16"][0]
 
-    # Plot eager_bf16 on the exact same B=512 rows to show torch.compile(reduce-overhead) leap
-    u512 = [r for r in rq512["rows"] if r["arm"] == "untied"]
-    ax1.plot([r["ai_block"] for r in u512], [eager_mode(r)["achieved_tflops"] for r in u512],
-             color=OCHRE, linestyle=":", linewidth=1.6, marker="s", markersize=5.0,
-             markerfacecolor="#fff", markeredgecolor=OCHRE, zorder=4,
-             label="Untied (B=512 eager BF16)")
+        arm_style = {
+            "untied": (C_UNTIED, "s", "Untied (B=512 compiled BF16)"),
+            "looped_huginn": (C_HUGINN, "o", "Huginn (B=512 compiled BF16)"),
+            "looped_wam_search": (C_WAM, "^", "WAMSearch (B=512 compiled BF16)"),
+        }
+        for arm, (col, mk, lbl) in arm_style.items():
+            rows = [r for r in rq512["rows"] if r["arm"] == arm]
+            xs = [r["ai_block"] for r in rows]
+            ys = [compiled_mode(r)["achieved_tflops"] for r in rows]
+            _glow_plot(ax1, xs, ys, color=col, lw=2.1, ls="-", marker=mk, ms=6.2, zorder=5, label=lbl)
 
-    # Show Stage-2A planTF reference cluster
-    ax1.scatter([42.7], [9.63], s=58, color=RED, marker="X", edgecolor="#fff", linewidth=0.7, zorder=6,
-                label="planTF Stage-2A (4090, 5.8% MFU)")
+        u512 = [r for r in rq512["rows"] if r["arm"] == "untied"]
+        ax1.plot([r["ai_block"] for r in u512], [eager_mode(r)["achieved_tflops"] for r in u512],
+                 color=C_AMBER, linestyle=":", linewidth=1.7, marker="s", markersize=4.8,
+                 markerfacecolor=PANEL, markeredgecolor=C_AMBER, zorder=4,
+                 label="Untied (B=512 eager BF16)")
 
-    # Annotate T4 50.2% MFU peak in clean upper-left open area above roofline
-    t4u = [r for r in rq512["rows"] if r["arm"] == "untied" and r["scale"] == "T4"][0]
-    t4u_m = compiled_mode(t4u)
-    ax1.annotate(
-        f"T4 Untied: {t4u_m['achieved_tflops']:.1f} TF/s\n({t4u_m['bf16_mfu_pct']:.1f}% BF16 MFU)\n8.7× over 5.8% planTF",
-        xy=(t4u["ai_block"], t4u_m["achieved_tflops"]),
-        xytext=(15.5, 190),
-        fontsize=8.1, fontweight="bold", color=INK,
-        arrowprops=dict(arrowstyle="->", color=BLUE, lw=1.1, connectionstyle="arc3,rad=-0.10"),
-        bbox=dict(boxstyle="round,pad=0.32", facecolor="#f4f8fe", edgecolor="#c5dcf8", lw=0.85),
-    )
-    ax1.annotate("Compiled vec_sim:\n72,009 steps/s", xy=(15, 11), xytext=(14.5, 8.2),
-                 fontsize=8.0, color=GREEN, fontweight="bold",
-                 bbox=dict(boxstyle="round,pad=0.28", facecolor="#f2faf6", edgecolor="#bfe3d1", lw=0.8))
+        ax1.scatter([42.7], [9.63], s=76, color=C_CORAL, marker="X", edgecolor="#0b0f17", linewidth=0.8, zorder=6,
+                    label="planTF Stage-2A (4090, 5.8% MFU)")
 
-    ax1.set_xlim(12, 650)
-    ax1.set_ylim(5, 480)
-    ax1.set_xlabel("Analytical whole-block arithmetic intensity (FLOPs/byte, log)", fontsize=9.5)
-    ax1.set_ylabel("Achieved BF16 throughput (TFLOP/s, log)", fontsize=9.8)
-    ax1.set_title("A. JAX Scaling Book A100-40GB BF16 roofline (15/15)", loc="left", fontsize=11.0, fontweight="bold", pad=12)
-    ax1.legend(loc="lower right", frameon=True, facecolor="#ffffff", edgecolor=GRID, fontsize=7.4)
+        t4u = [r for r in rq512["rows"] if r["arm"] == "untied" and r["scale"] == "T4"][0]
+        t4u_m = compiled_mode(t4u)
+        ax1.annotate(
+            f"T4 Untied: {t4u_m['achieved_tflops']:.1f} TF/s\n({t4u_m['bf16_mfu_pct']:.1f}% BF16 MFU)\n8.7× over 5.8% planTF",
+            xy=(t4u["ai_block"], t4u_m["achieved_tflops"]),
+            xytext=(15.5, 195),
+            fontsize=8.3, fontweight="bold", color=INK_D,
+            arrowprops=dict(arrowstyle="->", color=C_HUGINN, lw=1.2, connectionstyle="arc3,rad=-0.10"),
+            bbox=dict(boxstyle="round,pad=0.38", facecolor="#131c2e", edgecolor=C_HUGINN, lw=0.9),
+        )
+        ax1.annotate("Compiled vec_sim:\n72,009 steps/s", xy=(15, 11), xytext=(14.5, 8.2),
+                     fontsize=8.1, color=C_WAM, fontweight="bold",
+                     bbox=dict(boxstyle="round,pad=0.32", facecolor="#0d221c", edgecolor=C_WAM, lw=0.85))
 
-    # Panel B: Real Systems & Pre-RL Trade-off at C = 3e16 (normalized to Untied T3 = 1.0×)
-    winners = {}
-    for arm in ("untied", "looped_huginn", "looped_wam_search"):
-        sub = [r for r in env["records"] if r["arm"] == arm and int(r["budget"]) == 30_000_000_000_000_000]
-        winners[arm] = min(sub, key=lambda x: x["loss"])
-    rq_map = {(r["arm"], r["scale"]): r for r in rq512["rows"]}
+        ax1.set_xlim(12, 650)
+        ax1.set_ylim(5, 480)
+        ax1.set_xlabel("Analytical whole-block arithmetic intensity (FLOPs/byte, log)", fontsize=9.4)
+        ax1.set_ylabel("Achieved BF16 throughput (TFLOP/s, log)", fontsize=9.5)
+        ax1.set_title("A. JAX Scaling Book A100-40GB BF16 roofline (15/15)", loc="left", fontsize=10.8, fontweight="bold", pad=12)
+        leg1 = ax1.legend(loc="lower right", frameon=True, facecolor="#111827", edgecolor="#334155", fontsize=7.4)
+        for t in leg1.get_texts():
+            t.set_color(INK_D)
 
-    u, h, w = winners["untied"], winners["looped_huginn"], winners["looped_wam_search"]
-    u_b1 = rq_map[("untied", u["scale"])]["latency"]["1"]["compiled_ms"]
-    h_b1 = rq_map[("looped_huginn", h["scale"])]["latency"]["1"]["compiled_ms"]
-    w_b1 = rq_map[("looped_wam_search", w["scale"])]["latency"]["1"]["compiled_ms"]
+        # Panel B: Systems Asymmetry at C = 3e16
+        winners = {}
+        for arm in ("untied", "looped_huginn", "looped_wam_search"):
+            sub = [r for r in env["records"] if r["arm"] == arm and int(r["budget"]) == 30_000_000_000_000_000]
+            winners[arm] = min(sub, key=lambda x: x["loss"])
+        rq_map = {(r["arm"], r["scale"]): r for r in rq512["rows"]}
 
-    cats = [
-        "Unique params\n(smaller better)",
-        "Train time @ 3e16\n(faster better)",
-        "Compiled B1 ms\n(faster better)",
-        "Pre-RL dev safe\n(higher better)",
-    ]
-    u_vals = [1.0, 1.0, 1.0, 1.0]
-    h_vals = [h["N"] / u["N"], h["seconds"] / u["seconds"], h_b1 / u_b1, h["dev_safe_goal_pct"] / u["dev_safe_goal_pct"]]
-    w_vals = [w["N"] / u["N"], w["seconds"] / u["seconds"], w_b1 / u_b1, w["dev_safe_goal_pct"] / u["dev_safe_goal_pct"]]
-    u_lbls = [f"{u['N']/1e6:.1f}M", f"{u['seconds']:.0f}s", f"{u_b1:.2f}", f"{u['dev_safe_goal_pct']:.1f}%"]
-    h_lbls = [f"{h['N']/1e6:.1f}M", f"{h['seconds']:.0f}s", f"{h_b1:.2f}", f"{h['dev_safe_goal_pct']:.1f}%"]
-    w_lbls = [f"{w['N']/1e6:.1f}M", f"{w['seconds']:.0f}s", f"{w_b1:.2f}", f"{w['dev_safe_goal_pct']:.1f}%"]
+        u, h, w = winners["untied"], winners["looped_huginn"], winners["looped_wam_search"]
+        u_b1 = rq_map[("untied", u["scale"])]["latency"]["1"]["compiled_ms"]
+        h_b1 = rq_map[("looped_huginn", h["scale"])]["latency"]["1"]["compiled_ms"]
+        w_b1 = rq_map[("looped_wam_search", w["scale"])]["latency"]["1"]["compiled_ms"]
 
-    xb = np.arange(len(cats))
-    bw = 0.25
-    ax2.grid(axis="y", color=GRID, linewidth=0.8, zorder=0)
-    ax2.axhline(1.0, color=AXIS, linewidth=1.0, linestyle="--", zorder=1)
-    b1 = ax2.bar(xb - bw, u_vals, width=bw, color=CHARCOAL, alpha=0.82, edgecolor="#fff", zorder=3, label="Untied T3 (ref 1.0×)")
-    b2 = ax2.bar(xb,      h_vals, width=bw, color=BLUE,     alpha=0.90, edgecolor="#fff", zorder=3, label="LoopedHuginn T1")
-    b3 = ax2.bar(xb + bw, w_vals, width=bw, color=GREEN,    alpha=0.88, edgecolor="#fff", zorder=3, label="LoopedWAMSearch T1")
+        cats = [
+            "Unique params\n(smaller better)",
+            "Train wall-clock\n(faster better)",
+            "Compiled B1 ms\n(faster better)",
+            "Pre-RL dev safe\n(higher better)",
+        ]
+        u_vals = [1.0, 1.0, 1.0, 1.0]
+        h_vals = [h["N"] / u["N"], h["seconds"] / u["seconds"], h_b1 / u_b1, h["dev_safe_goal_pct"] / u["dev_safe_goal_pct"]]
+        w_vals = [w["N"] / u["N"], w["seconds"] / u["seconds"], w_b1 / u_b1, w["dev_safe_goal_pct"] / u["dev_safe_goal_pct"]]
+        u_lbls = [f"{u['N']/1e6:.1f}M", f"{u['seconds']:.0f}s", f"{u_b1:.2f}", f"{u['dev_safe_goal_pct']:.1f}%"]
+        h_lbls = [f"{h['N']/1e6:.1f}M", f"{h['seconds']:.0f}s", f"{h_b1:.2f}", f"{h['dev_safe_goal_pct']:.1f}%"]
+        w_lbls = [f"{w['N']/1e6:.1f}M", f"{w['seconds']:.0f}s", f"{w_b1:.2f}", f"{w['dev_safe_goal_pct']:.1f}%"]
 
-    for bars, lbls, col in [(b1, u_lbls, CHARCOAL), (b2, h_lbls, BLUE), (b3, w_lbls, GREEN)]:
-        for rect, txt in zip(bars, lbls):
-            hh = rect.get_height()
-            ax2.text(rect.get_x() + rect.get_width() / 2, hh + 0.04, txt,
-                     ha="center", va="bottom", fontsize=7.5, fontweight="bold", color=col)
+        xb = np.arange(len(cats))
+        bw = 0.25
+        ax2.axhline(1.0, color="#64748b", linewidth=1.1, linestyle="--", zorder=2)
+        b1 = ax2.bar(xb - bw, u_vals, width=bw, color="#94a3b8", alpha=0.85, edgecolor="#0b0f17", zorder=3, label="Untied T3 (ref 1.0×)")
+        b2 = ax2.bar(xb,      h_vals, width=bw, color=C_HUGINN,  alpha=0.92, edgecolor="#0b0f17", zorder=3, label="LoopedHuginn T1")
+        b3 = ax2.bar(xb + bw, w_vals, width=bw, color=C_WAM,     alpha=0.92, edgecolor="#0b0f17", zorder=3, label="LoopedWAMSearch T1")
 
-    ax2.set_xticks(xb)
-    ax2.set_xticklabels(cats, fontsize=8.5)
-    ax2.set_ylim(0, 2.28)
-    ax2.set_ylabel("Ratio relative to Untied T3 (1.0×)", fontsize=9.8)
-    ax2.set_title("B. Honest systems trade-off at C = 3×10¹⁶", loc="left", fontsize=11.0, fontweight="bold", pad=12)
-    ax2.legend(loc="upper left", frameon=True, facecolor="#ffffff", edgecolor=GRID, fontsize=7.9)
+        for bars, lbls, col in [(b1, u_lbls, "#e2e8f0"), (b2, h_lbls, C_HUGINN), (b3, w_lbls, C_WAM)]:
+            for rect, txt in zip(bars, lbls):
+                hh = rect.get_height()
+                ax2.text(rect.get_x() + rect.get_width() / 2, hh + 0.045, txt,
+                         ha="center", va="bottom", fontsize=7.8, fontweight="bold", color=col)
 
-    fig.suptitle("Roofline Optimization (50.2% A100 MFU) and Training vs. Serving Asymmetry at 3×10¹⁶ FLOPs",
-                 x=0.02, y=0.96, ha="left", fontsize=12.4, fontweight="bold", color=INK)
-    fig.savefig(OUT / "waymo_roofline_and_tradeoffs.png")
-    plt.close(fig)
+        ax2.set_xticks(xb)
+        ax2.set_xticklabels(cats, fontsize=8.6)
+        ax2.set_ylim(0, 2.28)
+        ax2.set_ylabel("Ratio relative to Untied T3 (1.0×)", fontsize=9.4)
+        ax2.set_title("B. Training vs. serving asymmetry at C = 3×10¹⁶", loc="left", fontsize=10.8, fontweight="bold", pad=12)
+        leg2 = ax2.legend(loc="upper left", frameon=True, facecolor="#111827", edgecolor="#334155", fontsize=8.0)
+        for t in leg2.get_texts():
+            t.set_color(INK_D)
+
+        fig.suptitle("HARDWARE ROOFLINE & SYSTEMS REALITY  |  50.2% A100 BF16 MFU vs. Matched-FLOP Wall-Clock Trade-Offs",
+                     x=0.02, y=0.945, ha="left", fontsize=12.4, fontweight="bold", color=INK_D)
+        fig.text(0.02, 0.885, "Measured A100-SXM4-40GB Stage-0 qualification (B=512, torch.compile reduce-overhead, fused SDPA) & 3e16 frontier winners.",
+                 fontsize=8.6, color="#94a3b8")
+        fig.savefig(OUT / "waymo_roofline_and_tradeoffs.png", facecolor=BG)
+        plt.close(fig)
 
 
 if __name__ == "__main__":
