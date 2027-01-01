@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Looped vs. Untied Planning Transformers: Closed-Loop Iso-FLOP and Iso-Parameter Study</title>
-<meta name="description" content="An empirical study of weight-tied iterative looping versus untied transformer depth for pure-ML autonomous driving across nuPlan Test14-random, Test14-hard, interPlan, and a 75-run 2-OOM Waymo Open Motion Dataset Chinchilla Iso-FLOP sweep.">
+<title>Looped vs. Untied Planning Transformers: Closed-Loop Iso-FLOP, RL, OPSD &amp; Pareto Study</title>
+<meta name="description" content="Audited empirical study of weight-tied looped transformers versus untied depth across 13,020 nuPlan/interPlan episodes and 102 Waymo Open Motion Dataset runs (v1 75-run diagnostic + v4 7-bug architectural ablation, GSPO RL, OPSD K=8->K=2 distillation, and 1,000-scene cold Pareto).">
 <link rel="icon" href="data:,">
 <style>
 :root{color-scheme:light;--ink:#1c2127;--text:#333b45;--muted:#5d6672;--rule:#dfe3e8;--tint:#f5f7f9;--link:#1a58a8;
@@ -15,8 +15,8 @@
  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
  --obs:#0b0f17;--obs-panel:#111827;--obs-rule:#1e293b;--obs-ink:#f8fafc;--obs-muted:#94a3b8}
 *{box-sizing:border-box}
-html{scroll-behavior:smooth;scroll-padding-top:calc(var(--nav-h) + 24px);-webkit-text-size-adjust:100%}
-body{margin:0;background:#fff linear-gradient(#f6f7fa 20rem,#fff 34rem) no-repeat;color:var(--text);font:18px/1.58 var(--serif);overflow-x:hidden}
+html{scroll-behavior:smooth;scroll-padding-top:calc(var(--nav-h) + 24px);-webkit-text-size-adjust:100%;overflow-x:clip}
+body{margin:0;background:#fff linear-gradient(#f6f7fa 20rem,#fff 34rem) no-repeat;color:var(--text);font:18px/1.58 var(--serif);overflow-x:clip}
 a{color:var(--link);text-underline-offset:3px;text-decoration-thickness:1px}
 a:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:4px}
 .skip{position:absolute;left:-999px}.skip:focus{left:12px;top:12px;background:#fff;padding:6px 10px;z-index:9}
@@ -68,7 +68,7 @@ h1 span{display:block}h1 em{font-style:normal;color:var(--s-ours);white-space:no
 .bev-tabs button{border:1px solid #263247;background:#111827;color:#cbd5e1;font:600 12.5px/1.2 var(--sans);padding:6px 13px;border-radius:999px;cursor:pointer;transition:border-color .15s,color .15s,background .15s}
 .bev-tabs button:hover{border-color:#38bdf8;color:#f8fafc}
 .bev-tabs button[aria-pressed="true"]{background:rgba(56,189,248,.14);border-color:#38bdf8;color:#f8fafc}
-.bev-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.bev-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .bev-grid.overlay{grid-template-columns:1fr}
 .bev-tile{background:#0f1522;border:1px solid #1e293b;border-radius:11px;overflow:hidden;display:flex;flex-direction:column}
 .bev-tile.win{border-color:rgba(52,211,153,.45)}
@@ -197,7 +197,7 @@ td small{display:block;font-size:13.5px;line-height:1.3;color:var(--muted)}
  table{font-size:14px;min-width:100%}th,td{padding:7px 6px}.bib pre{padding-top:52px}
 }
 @media(max-width:900px){.three{grid-template-columns:1fr;gap:40px;max-width:400px;margin:0 auto}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.bev-grid{grid-template-columns:1fr}}
-@media(max-width:480px){.headline .key{column-gap:14px;font-size:15px}.kpis{grid-template-columns:1fr}.kpi .val{font-size:25px}}
+@media(max-width:600px){.headline .key{column-gap:14px;font-size:15px}.kpis{grid-template-columns:1fr}.kpi .val{font-size:26px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 </style>
 </head>
@@ -205,11 +205,12 @@ td small{display:block;font-size:13.5px;line-height:1.3;color:var(--muted)}
 <a class="skip" href="#top">Skip to content</a>
 <div class="contents"><button type="button" class="contents-toggle" aria-expanded="false" aria-controls="nav-links"><b>Contents</b><span>Summary</span></button>
 <nav class="toc" id="nav-links" aria-label="Page contents"><ul>
-  <li><a class="top" href="#overview">Overview</a><ul><li><a href="#top">Summary</a></li><li><a href="#bev-demo">Live BEV Rollouts</a></li><li><a href="#abstract">Abstract</a></li></ul></li>
-  <li><a class="top" href="#waymo">Waymo Scaling</a><ul><li><a href="#waymo-chinchilla">2-OOM Iso-FLOP &amp; Decoupling</a></li><li><a href="#waymo-roofline">A100 Roofline &amp; Trade-offs</a></li></ul></li>
-  <li><a class="top" href="#approach">Approach</a><ul><li><a href="#architectures">Three ways to spend FLOPs</a></li><li><a href="#protocol">Experimental controls</a></li><li><a href="#calibration">Calibration discovery</a></li></ul></li>
+  <li><a class="top" href="#overview">Overview</a><ul><li><a href="#top">Summary</a></li><li><a href="#bev-demo">Live Cold BEV</a></li><li><a href="#abstract">Abstract</a></li></ul></li>
+  <li><a class="top" href="#waymo-v4">Waymo v4</a><ul><li><a href="#v4-ablation">7-Bug Autopsy &amp; Iso-FLOP</a></li><li><a href="#v4-pareto">1,000-Scene Pareto &amp; OPSD</a></li><li><a href="#v4-probes">Probes &amp; A100 Roofline</a></li></ul></li>
+  <li><a class="top" href="#waymo">Waymo v1</a><ul><li><a href="#waymo-chinchilla">75-Run Inversion Autopsy</a></li><li><a href="#waymo-roofline">v1 Roofline &amp; Trade-offs</a></li></ul></li>
+  <li><a class="top" href="#approach">nuPlan Setup</a><ul><li><a href="#architectures">Three ways to spend FLOPs</a></li><li><a href="#protocol">Experimental controls</a></li><li><a href="#calibration">Calibration discovery</a></li></ul></li>
   <li><a class="top" href="#results">nuPlan Results</a><ul><li><a href="#benchmarks">Official benchmarks</a></li><li><a href="#dynamic">Dynamic depth &amp; routing</a></li><li><a href="#efficiency">Optimizer, data &amp; roofline</a></li></ul></li>
-  <li><a class="top" href="#rl">Closed-Loop RL</a><ul><li><a href="#gspo">GSPO vs. GRPO stability</a></li></ul></li>
+  <li><a class="top" href="#rl">nuPlan RL</a><ul><li><a href="#gspo">GSPO vs. GRPO stability</a></li></ul></li>
   <li><a class="top" href="#takeaways">Takeaways</a><ul><li><a href="#findings">What the data supports</a></li><li><a href="#scope">Scope &amp; caveats</a></li><li><a href="#provenance">Receipts</a></li><li><a href="#citation">BibTeX</a></li></ul></li>
 </ul></nav></div>
 <main class="page" id="top">
@@ -219,8 +220,9 @@ td small{display:block;font-size:13.5px;line-height:1.3;color:var(--muted)}
   <p class="aff">Columbia University</p>
   <p class="mail"><a href="mailto:sy3473@columbia.edu">sy3473@columbia.edu</a></p>
   <div class="buttons">
-    <a href="#bev-demo"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg><span>BEV Demo</span></a>
-    <a href="#waymo-chinchilla"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 6-7"/></svg><span>Waymo 2-OOM</span></a>
+    <a href="#bev-demo"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg><span>Cold BEV Demo</span></a>
+    <a href="#v4-pareto"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 6-7"/></svg><span>1,000-Scene Pareto</span></a>
+    <a href="#v4-ablation"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4"/></svg><span>7-Bug v1&rarr;v4</span></a>
     <a href="https://github.com/stevenybuilder/looped-av-rl" title="View the repository on GitHub"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 6.5 2 12l5.5 5.5M16.5 6.5 22 12l-5.5 5.5M13.8 4l-3.6 16"/></svg><span>Code</span></a>
     <a href="#provenance"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 12l2 2 4-4"/><path d="M12 3l7 4v5c0 5-3.5 8-7 9-3.5-1-7-4-7-9V7l7-4z"/></svg><span>Receipts</span></a>
   </div>
@@ -229,51 +231,51 @@ td small{display:block;font-size:13.5px;line-height:1.3;color:var(--muted)}
 <section id="overview" class="group first">
   <h2 class="vh">Overview</h2>
 
-<div class="kpis" aria-label="Headline experimental metrics">
+<div class="kpis" aria-label="Audited headline experimental metrics">
+  <div class="kpi" style="--kpi-c:#d97706">
+    <span class="val">32.4%</span>
+    <span class="lbl">OPSD-K2 @ 1.76 GF (+16 pp)</span>
+    <span class="sub">WAMSearch T1 (5.06M, &minus;84.5% weights, &minus;58.9% train FLOPs vs Untied)</span>
+  </div>
   <div class="kpi" style="--kpi-c:#257de0">
-    <span class="val">&minus;75% / &minus;89%</span>
-    <span class="lbl">Unique weights saved</span>
-    <span class="sub">nuPlan core (1.58M vs. 6.32M; &minus;45.6% total) &amp; Waymo 3e16 (3.44M vs. 32.2M)</span>
+    <span class="val">35.3%</span>
+    <span class="lbl">Untied T3 single-ego (+2.9 pp)</span>
+    <span class="sub">32.75M leads WAM OPSD-K2 ([+0.10, +5.70]) using 2.43&times; more total FLOPs</span>
   </div>
   <div class="kpi" style="--kpi-c:#1f8a65">
-    <span class="val">+5.16 pp</span>
-    <span class="lbl">Iso-Param closed-loop gain</span>
-    <span class="sub">Test14-hard at 5.65M params (log-CI [+1.79, +8.81]); +8.70 pp at 128d</span>
+    <span class="val">0.5707</span>
+    <span class="lbl">Open-loop Iso-FLOP win (1e16)</span>
+    <span class="sub">Huginn T1 (3.87M) beats Untied T1 (8.71M, 0.5739); 0/27 explosions vs 5/75 v1</span>
   </div>
   <div class="kpi" style="--kpi-c:#0284c7">
-    <span class="val">50.2% MFU</span>
-    <span class="lbl">156.8 TF/s A100 BF16</span>
-    <span class="sub">8.7&times; over 5.8% planTF via B=512 compile; 72k vec_sim steps/s</span>
-  </div>
-  <div class="kpi" style="--kpi-c:#c0483e">
-    <span class="val">r = +0.545</span>
-    <span class="lbl">Open- vs. closed-loop inversion</span>
-    <span class="sub">Lower Waymo IL loss associates with lower pre-RL safety (n=70, loss &lt; 0)</span>
+    <span class="val">+5.16 pp</span>
+    <span class="lbl">nuPlan Iso-Param &amp; &minus;75% core</span>
+    <span class="sub">Test14-hard at 5.65M ([+1.79, +8.81]); 0-FLOP parity with 2.8&times; tighter seed SD</span>
   </div>
 </div>
 
 <div class="tldr">
-  <p><b class="label">TL;DR</b> <b>Honest Iso-FLOP verdict across 13,020 nuPlan/interPlan episodes and 75 Waymo scaling runs (664.5 PFLOP):</b></p>
+  <p><b class="label">TL;DR</b> <b>Audited Iso-FLOP, RL, and OPSD verdict across 13,020 nuPlan/interPlan episodes and 102 Waymo runs (1,040.5 PFLOP, independently verified to 7.11&times;10<sup>&minus;15</sup> across 720 bootstrap scalars):</b></p>
   <ul>
-    <li><b>nuPlan &amp; interPlan (3-seed, exact 0-FLOP parity):</b> Weight-tied looping does <b>not</b> beat untied depth at Iso-FLOP (71.0 vs. 71.8% random; 59.3 vs. 58.2% hard, 2.8&times; tighter seed SD), but removes <b>75%</b> of core weights and beats equal-parameter shallow depth by <b>+5.16 pp</b> on Test14-hard.</li>
-    <li><b>Waymo 2-OOM Chinchilla grid (3e14&ndash;3e16 FLOPs, seed 17, 4,096 scenes):</b> Under repeated exposure at 3e16, LoopedHuginn T1 (3.44M, &minus;2.622) and LoopedWAMSearch T1 (3.84M, &minus;2.612) beat Untied T3 (32.2M, &minus;2.548) on open-loop action loss with <b>88&ndash;89% fewer weights</b>&mdash;at 1.78&ndash;1.86&times; longer training wall-clock.</li>
-    <li><b>Critical closed-loop discovery:</b> Across the 70 non-exploded Waymo runs (loss &lt; 0), open-loop composite action loss is <b>inversely associated</b> with pre-RL closed-loop driving safety (tie-adjusted <b>Spearman r = +0.545</b>; all 75 runs r = +0.368): peak closed-loop safety hits <b>48.4%</b> at 3e15 Untied T3 (loss &minus;1.67), while 3e16 models (loss &minus;2.62) score <b>15.2&ndash;21.9%</b>, showing that lower off-policy IL loss does not guarantee closed-loop driving gains.</li>
+    <li><b>Stage-2 Open-Loop Iso-FLOP (Waymo v4, 27 runs, 8,192 scenes; 0.001% FLOP spread on RL parents, 0.94% max across grid):</b> Fixing seven non-looping v1 bugs (DepthLoRA, learned Huginn adapter, post-coda-only supervision, 4-step ReinFlow, causal local routes) eliminates v1's 5/75 NLL explosions (<b>0/27</b>) and flips open-loop Iso-FLOP at 10<sup>16</sup>: <b>LoopedHuginn T1 (3.87M, 0.5707)</b> beats <b>Untied T1 (8.71M, 0.5739)</b> with 2.25&times; fewer weights.</li>
+    <li><b>Stage-4 1,000-Scene Cold Pareto (Post-RL GSPO + OPSD K=8&rarr;K=2):</b> Static looping alone does <b>not</b> beat 32.75M Untied T3 RL (<b>35.3%</b> single-ego safe goal, 1.28&times;10<sup>17</sup> total FLOPs). However, <b>WAMSearch T1 OPSD-K2 (5.06M)</b> jumps <b>+16.00 pp [+13.50, +18.50]</b> over K=2 to <b>32.4%</b> (and +5.58 pp higher route progress: 45.4% vs. 39.8%) for 3.9% extra distillation FLOPs&mdash;sitting on the non-dominated train-FLOP, infer-FLOP, and B64-latency Pareto frontiers using <b>58.9% less total train FLOPs</b> and <b>79.5% fewer infer FLOPs/step</b> (5.44 vs. 5.57 ms B64; caveat: +4.6 pp collision and +12.0 pp offroad vs. Untied).</li>
+    <li><b>Honest negative findings:</b> (1) Huginn T2 K=8 raises variable-agent self-play safety (2&ndash;16 agents, mean 6.7, no progress gate) by <b>+6.00 pp [+3.70, +8.40]</b> over Untied (18.1% vs. 12.1%; OPSD-K2 retains 17.8%), but drops single-ego progress by &minus;11.7 pp (75.4% of Huginn K=8 successes record zero progress&mdash;conservative survival, not proven conflict resolution). (2) Reset-only <code>HaltHead</code> routing beats MatchedRandom on WAMSearch (+1.625 pp [+0.64, +2.60]) but trails static K=4 (&minus;4.80 pp) and suffers a 2.4&times; B64 split-batch latency penalty (20.7 vs. 8.7 ms)&mdash;showing why offline OPSD beats naive dynamic batch routing on current GPUs.</li>
   </ul>
 </div>
 
-<section id="bev-demo" class="bev-shell" aria-label="Interactive closed-loop Waymo autonomous driving rollouts">
+<section id="bev-demo" class="bev-shell" aria-label="Interactive closed-loop Waymo v4 cold-test autonomous driving rollouts">
   <div class="bev-head">
     <div>
-      <p class="bev-eyebrow">Live Closed-Loop Simulation &middot; Real 3&times;10<sup>16</sup> Checkpoints</p>
-      <h3 class="bev-title" id="bev-scene-title">Loading audited WOMD rollouts&hellip;</h3>
-      <p class="bev-sub" id="bev-scene-sub">Real 8.0 s ego-reactive IDM rollouts from SHA-verified Waymo Stage-2 checkpoints (zero synthetic trajectories).</p>
+      <p class="bev-eyebrow">Live Cold-Test Closed-Loop Rollouts &middot; SHA-Verified Waymo v4 RL &amp; OPSD Checkpoints</p>
+      <h3 class="bev-title" id="bev-scene-title">Loading audited Waymo v4 cold-test rollouts&hellip;</h3>
+      <p class="bev-sub" id="bev-scene-sub">Real 8.0 s ego-reactive IDM rollouts from sealed Run-6 RL &amp; OPSD checkpoints on scene-disjoint cold WOMD scenarios (zero synthetic paths).</p>
     </div>
     <div class="bev-modes" role="group" aria-label="Viewport layout">
-      <button type="button" id="bev-mode-grid" aria-pressed="true">Side-by-Side (3)</button>
+      <button type="button" id="bev-mode-grid" aria-pressed="true">2&times;2 Grid (All 4)</button>
       <button type="button" id="bev-mode-overlay" aria-pressed="false">Overlay All 4 + Human</button>
     </div>
   </div>
-  <div class="bev-tabs" id="bev-tabs" role="group" aria-label="Select real WOMD scene"></div>
+  <div class="bev-tabs" id="bev-tabs" role="group" aria-label="Select real cold-test WOMD scene"></div>
   <div class="bev-grid" id="bev-grid"></div>
   <div class="bev-ctrl">
     <button type="button" class="bev-btn" id="bev-play">Pause</button>
@@ -282,28 +284,104 @@ td small{display:block;font-size:13.5px;line-height:1.3;color:var(--muted)}
     <span class="bev-time" id="bev-time">0.0s / 8.0s</span>
   </div>
   <div class="bev-legend">
-    <span><i style="background:#f1f5f9"></i>Untied T3 (32.2M)</span>
-    <span><i style="background:#38bdf8"></i>LoopedHuginn T1 (3.44M)</span>
-    <span><i style="background:#34d399"></i>LoopedWAMSearch T1 (3.84M)</span>
-    <span><i style="background:#fb7185"></i>Untied T1 (8.55M, NLL collapsed)</span>
-    <span><i style="background:#fbbf24;opacity:.75"></i>Human reference</span>
+    <span><i style="background:#f1f5f9"></i>Untied T3 RL (32.75M &middot; K=1 &middot; 35.3% cold)</span>
+    <span><i style="background:#38bdf8"></i>Huginn v4 T2 RL (7.96M &middot; K=4 &middot; 31.0% cold)</span>
+    <span><i style="background:#34d399"></i>WAMSearch v4 T1 RL (5.06M &middot; K=4 &middot; 25.9% cold)</span>
+    <span><i style="background:#fbbf24"></i>WAMSearch T1 OPSD (5.06M &middot; K=2 &middot; 32.4% cold)</span>
+    <span><i style="background:#fbbf24;opacity:.55"></i>Human reference (dashed)</span>
     <span><i style="background:#475569"></i>Reactive traffic</span>
   </div>
   <div class="bev-prov" id="bev-prov"></div>
-  <noscript><p class="bev-sub">Enable JavaScript to play the synchronized 8.0 s Waymo closed-loop BEV rollouts.</p></noscript>
+  <noscript><p class="bev-sub">Enable JavaScript to play the synchronized 8.0 s Waymo v4 closed-loop BEV rollouts.</p></noscript>
 </section>
 
 <figure class="headline">
   <div class="key">
-    <span><svg width="13" height="13" viewBox="0 0 13 13" aria-hidden="true"><circle cx="6.5" cy="6.5" r="6" fill="#257de0"/></svg>Tied-Fixed K=4 (5.65M)</span>
-    <span><svg width="13" height="13" viewBox="0 0 13 13" aria-hidden="true"><circle cx="6.5" cy="6.5" r="6" fill="#333b45"/></svg>Untied-IsoFLOP (10.39M)</span>
-    <span><svg width="13" height="13" viewBox="0 0 13 13" aria-hidden="true"><circle cx="6.5" cy="6.5" r="6" fill="#8b95a1"/></svg>Untied-IsoParam (5.65M)</span>
-    <span><svg width="13" height="13" viewBox="0 0 13 13" aria-hidden="true"><circle cx="6.5" cy="6.5" r="6" fill="#b98a45"/></svg>Test14-hard / Comfort</span>
+    <span><svg width="13" height="13" viewBox="0 0 13 13" aria-hidden="true"><circle cx="6.5" cy="6.5" r="6" fill="#257de0"/></svg>LoopedHuginn v4 / nuPlan Tied</span>
+    <span><svg width="13" height="13" viewBox="0 0 13 13" aria-hidden="true"><circle cx="6.5" cy="6.5" r="6" fill="#1f8a65"/></svg>LoopedWAMSearch v4</span>
+    <span><svg width="13" height="13" viewBox="0 0 13 13" aria-hidden="true"><circle cx="6.5" cy="6.5" r="6" fill="#d97706"/></svg>OPSD (K=8 &rarr; K=2)</span>
+    <span><svg width="13" height="13" viewBox="0 0 13 13" aria-hidden="true"><circle cx="6.5" cy="6.5" r="6" fill="#333b45"/></svg>Untied Baseline</span>
+    <span><svg width="13" height="13" viewBox="0 0 13 13" aria-hidden="true"><circle cx="6.5" cy="6.5" r="6" fill="#8b95a1"/></svg>Iso-Param Control</span>
   </div>
   <div class="three">
-    <!-- Panel 1: Official Benchmarks (bars, y in [60, 242], 0..100% -> 1.82 px/%) -->
-    <svg viewBox="0 0 276 286" role="img" aria-label="Official closed-loop benchmarks: Test14-random (Tied 71.0%, Untied 71.8%, IsoParam 68.9%), Test14-hard (59.3%, 58.2%, 55.0%), interPlan (21.1%, 21.7%, 23.5%).">
-      <text class="h" x="0" y="14">Closed-loop score (% ↑)</text>
+    <!-- Panel 1: Waymo v4 Cold 1,000-Scene Depth Scaling + OPSD (y in [60, 242], 0..40% -> 4.55 px/%) -->
+    <svg viewBox="0 0 276 286" role="img" aria-label="Waymo v4 1,000 cold scenes single-ego safe goal: WAMSearch K1 16.0%, K2 16.4%, K4 25.9%, K8 30.9%, OPSD-K2 32.4%; Huginn K1 13.4%, K2 12.3%, K4 31.0%, K8 19.9%; Untied T3 K1 reference 35.3%.">
+      <text class="h" x="0" y="14">Waymo v4: depth &amp; OPSD (% ↑)</text>
+      <text x="0" y="35">1,000 cold scenes (single-ego safe goal)</text>
+      <line x1="28" x2="276" y1="242.0" y2="242.0" stroke="#8f98a3"/>
+      <line x1="28" x2="276" y1="151.0" y2="151.0" stroke="#dfe3e8"/>
+      <line x1="28" x2="276" y1="60.0" y2="60.0" stroke="#dfe3e8"/>
+      <text x="22" y="247.0" text-anchor="end">0</text>
+      <text x="22" y="156.0" text-anchor="end">20</text>
+      <text x="22" y="65.0" text-anchor="end">40</text>
+      <!-- Untied T3 RL K1 reference 35.3% -> y = 242 - 4.55*35.3 = 81.4 -->
+      <line x1="28" x2="276" y1="81.4" y2="81.4" stroke="#333b45" stroke-width="1.4" stroke-dasharray="5 3"/>
+      <text class="v" x="274" y="75.0" text-anchor="end" style="fill:#333b45">Untied T3: 35.3%</text>
+      <!-- x positions: K1=52, K2=106, K4=174, K8=248 -->
+      <text x="52" y="262" text-anchor="middle">K=1</text>
+      <text x="106" y="262" text-anchor="middle">K=2</text>
+      <text x="174" y="262" text-anchor="middle">K=4</text>
+      <text x="248" y="262" text-anchor="middle">K=8</text>
+      <text x="152" y="283" text-anchor="middle">Executed loop depth (or OPSD @ K=2)</text>
+      <!-- WAMSearch (green): 16.0(169.2), 16.4(167.4), 25.9(124.2), 30.9(101.4) -->
+      <path d="M52 169.2 L106 167.4 L174 124.2 L248 101.4" fill="none" stroke="#1f8a65" stroke-width="2.2" stroke-linejoin="round"/>
+      <circle cx="52" cy="169.2" r="4.8" fill="#1f8a65" stroke="#fff" stroke-width="1.3"/>
+      <circle cx="106" cy="167.4" r="4.8" fill="#1f8a65" stroke="#fff" stroke-width="1.3"/>
+      <circle cx="174" cy="124.2" r="4.8" fill="#1f8a65" stroke="#fff" stroke-width="1.3"/>
+      <circle cx="248" cy="101.4" r="5.2" fill="#1f8a65" stroke="#fff" stroke-width="1.3"/>
+      <text class="v" x="248" y="93.0" text-anchor="middle" style="fill:#1f8a65">30.9</text>
+      <!-- Huginn (blue): 13.4(181.0), 12.3(186.0), 31.0(101.0), 19.9(151.5) -->
+      <path d="M52 181.0 L106 186.0 L174 101.0 L248 151.5" fill="none" stroke="#257de0" stroke-width="2.2" stroke-linejoin="round"/>
+      <circle cx="52" cy="181.0" r="4.8" fill="#257de0" stroke="#fff" stroke-width="1.3"/>
+      <circle cx="106" cy="186.0" r="4.8" fill="#257de0" stroke="#fff" stroke-width="1.3"/>
+      <circle cx="174" cy="101.0" r="5.2" fill="#257de0" stroke="#fff" stroke-width="1.3"/>
+      <circle cx="248" cy="151.5" r="4.8" fill="#257de0" stroke="#fff" stroke-width="1.3"/>
+      <text class="v" x="174" y="92.5" text-anchor="middle" style="fill:#1a58a8">31.0</text>
+      <text class="v" x="248" y="168.5" text-anchor="middle" style="fill:#1a58a8">19.9</text>
+      <!-- WAMSearch OPSD-K2: 32.4% -> y = 94.6 at x=106 -->
+      <path d="M106 167.4 L106 98.0" fill="none" stroke="#d97706" stroke-width="1.6" stroke-dasharray="3 2"/>
+      <circle cx="106" cy="94.6" r="6.0" fill="#d97706" stroke="#fff" stroke-width="1.5"/>
+      <text class="v" x="96" y="106.0" text-anchor="end" style="fill:#b45309">OPSD</text>
+      <text class="v" x="96" y="121.0" text-anchor="end" style="fill:#b45309">32.4%</text>
+      <text x="112" y="148" font-size="11.5" style="fill:#b45309">+16.0 pp</text>
+    </svg>
+
+    <!-- Panel 2: Waymo v4 Variable Multi-Agent Self-Play Safety (y in [60, 242], 0..25% -> 7.28 px/%) -->
+    <svg viewBox="0 0 276 286" role="img" aria-label="Waymo v4 variable multi-agent self-play safety (2 to 16 controlled agents, mean 6.7, no progress gate): Untied T3 12.1%, Huginn K4 4.2%, Huginn K8 18.1%, Huginn OPSD-K2 17.8%, WAMSearch OPSD-K2 5.1%.">
+      <text class="h" x="0" y="14">Variable self-play safety (% ↑)</text>
+      <text x="0" y="35">2&ndash;16 agents (mean 6.7; no progress gate)</text>
+      <line x1="28" x2="276" y1="242.0" y2="242.0" stroke="#8f98a3"/>
+      <line x1="28" x2="276" y1="169.2" y2="169.2" stroke="#dfe3e8"/>
+      <line x1="28" x2="276" y1="96.4" y2="96.4" stroke="#dfe3e8"/>
+      <text x="22" y="247.0" text-anchor="end">0</text>
+      <text x="22" y="174.2" text-anchor="end">10</text>
+      <text x="22" y="101.4" text-anchor="end">20</text>
+      <!-- Bars y = 242 - 7.28 * pct; centers 50, 100, 150, 200, 250 -->
+      <path d="M38 242V157.9q0 -4 4 -4h16q4 0 4 4V242z" fill="#333b45"/>
+      <text class="v" x="50" y="147.0" text-anchor="middle">12.1</text>
+      <text x="50" y="260" text-anchor="middle" style="font-size:11.5px">Untied</text>
+
+      <path d="M88 242V215.4q0 -4 4 -4h16q4 0 4 4V242z" fill="#93c5fd"/>
+      <text class="v" x="100" y="205.0" text-anchor="middle" style="fill:#1a58a8">4.2</text>
+      <text x="100" y="260" text-anchor="middle" style="font-size:11.5px">H-K4</text>
+
+      <path d="M138 242V114.2q0 -4 4 -4h16q4 0 4 4V242z" fill="#257de0"/>
+      <text class="v" x="150" y="103.0" text-anchor="middle" style="fill:#1a58a8">18.1</text>
+      <text x="150" y="260" text-anchor="middle" style="font-size:11.5px">H-K8</text>
+
+      <path d="M188 242V116.4q0 -4 4 -4h16q4 0 4 4V242z" fill="#d97706"/>
+      <text class="v" x="200" y="105.0" text-anchor="middle" style="fill:#b45309">17.8</text>
+      <text x="200" y="260" text-anchor="middle" style="font-size:11.5px">H-OP</text>
+
+      <path d="M238 242V208.9q0 -4 4 -4h16q4 0 4 4V242z" fill="#1f8a65"/>
+      <text class="v" x="250" y="198.0" text-anchor="middle" style="fill:#1f8a65">5.1</text>
+      <text x="250" y="260" text-anchor="middle" style="font-size:11.5px">W-OP</text>
+      <text x="152" y="283" text-anchor="middle">H-K8 &Delta; = +6.00 pp (low-progress trade-off)</text>
+    </svg>
+
+    <!-- Panel 3: nuPlan Official Benchmarks (bars, y in [60, 242], 0..100% -> 1.82 px/%) -->
+    <svg viewBox="0 0 276 286" role="img" aria-label="Official nuPlan closed-loop benchmarks: Test14-random (Tied 71.0%, Untied 71.8%, IsoParam 68.9%), Test14-hard (59.3%, 58.2%, 55.0%), interPlan (21.1%, 21.7%, 23.5%).">
+      <text class="h" x="0" y="14">nuPlan official benchmarks (% ↑)</text>
       <text x="0" y="35">3-seed Iso-FLOP; 2-seed / S17 Iso-Param</text>
       <line x1="28" x2="276" y1="242.0" y2="242.0" stroke="#8f98a3"/>
       <line x1="28" x2="276" y1="151.0" y2="151.0" stroke="#dfe3e8"/>
@@ -311,120 +389,222 @@ td small{display:block;font-size:13.5px;line-height:1.3;color:var(--muted)}
       <text x="22" y="247.0" text-anchor="end">0</text>
       <text x="22" y="156.0" text-anchor="end">50</text>
       <text x="22" y="65.0" text-anchor="end">100</text>
-      <!-- Exact y = 242 - 1.82 * pct; rounded top starts at y + 4.0 -->
-      <!-- Random: Tied 71.01 (112.8), Untied 71.77 (111.4), IsoP 68.91 (116.6) -->
       <path d="M36.0 242V116.8q0 -4 4 -4h13q4 0 4 4V242z" fill="#257de0"/>
       <path d="M59.0 242V115.4q0 -4 4 -4h13q4 0 4 4V242z" fill="#333b45"/>
       <path d="M82.0 242V120.6q0 -4 4 -4h13q4 0 4 4V242z" fill="#8b95a1"/>
       <text class="v" x="46.5" y="105.0" text-anchor="middle" style="fill:#1a58a8">71.0</text>
       <text class="v" x="69.5" y="92.0" text-anchor="middle">71.8</text>
       <text x="69.5" y="262" text-anchor="middle">Random</text>
-      <!-- Hard: Tied 59.30 (134.1), Untied 58.16 (136.1), IsoP 54.99 (141.9) -->
       <path d="M122.0 242V138.1q0 -4 4 -4h13q4 0 4 4V242z" fill="#257de0"/>
       <path d="M145.0 242V140.1q0 -4 4 -4h13q4 0 4 4V242z" fill="#333b45"/>
       <path d="M168.0 242V145.9q0 -4 4 -4h13q4 0 4 4V242z" fill="#8b95a1"/>
       <text class="v" x="132.5" y="126.0" text-anchor="middle" style="fill:#1a58a8">59.3</text>
       <text class="v" x="178.5" y="135.0" text-anchor="middle" style="fill:#5d6672">55.0</text>
       <text x="155.5" y="262" text-anchor="middle">Hard</text>
-      <!-- interPlan: Tied 21.07 (203.7), Untied 21.66 (202.6), IsoP 23.52 (199.2) -->
       <path d="M206.0 242V207.7q0 -4 4 -4h13q4 0 4 4V242z" fill="#257de0"/>
       <path d="M229.0 242V206.6q0 -4 4 -4h13q4 0 4 4V242z" fill="#333b45"/>
       <path d="M252.0 242V203.2q0 -4 4 -4h13q4 0 4 4V242z" fill="#8b95a1"/>
       <text class="v" x="216.5" y="196.0" text-anchor="middle" style="fill:#1a58a8">21.1</text>
       <text class="v" x="239.5" y="183.0" text-anchor="middle">21.7</text>
       <text x="239.5" y="262" text-anchor="middle">interPlan</text>
-      <text x="152.0" y="283" text-anchor="middle">Official evaluation suite</text>
-    </svg>
-
-    <!-- Panel 2: Dynamic depth scaling K=1,2,4,6,8 (y in [60, 242], 50..76% -> 7.0 px/%) -->
-    <svg viewBox="0 0 276 286" role="img" aria-label="Tied-Variable depth scaling from K=1 to K=8 on Test14-random (67.9, 70.9, 71.9, 68.8, 67.9%) and Test14-hard (54.1, 56.4, 57.7, 56.4, 53.6%).">
-      <text class="h" x="0" y="14">Dynamic depth scaling (% ↑)</text>
-      <text x="0" y="35">One checkpoint swept K &isin; {1,2,4,6,8}</text>
-      <line x1="30" x2="276" y1="242.0" y2="242.0" stroke="#8f98a3"/>
-      <line x1="30" x2="276" y1="172.0" y2="172.0" stroke="#dfe3e8"/>
-      <line x1="30" x2="276" y1="102.0" y2="102.0" stroke="#dfe3e8"/>
-      <text x="23" y="247.0" text-anchor="end">50</text>
-      <text x="23" y="177.0" text-anchor="end">60</text>
-      <text x="23" y="107.0" text-anchor="end">70</text>
-      <text x="48.0" y="262" text-anchor="middle">1</text>
-      <text x="79.0" y="262" text-anchor="middle">2</text>
-      <text x="141.0" y="262" text-anchor="middle">4</text>
-      <text x="203.0" y="262" text-anchor="middle">6</text>
-      <text x="265.0" y="262" text-anchor="middle">8</text>
-      <text x="153.0" y="283" text-anchor="middle">Executed loop depth K</text>
-      <!-- Exact y = 242 - 7.0 * (pct - 50) -->
-      <!-- Random (blue): 67.86(117.0), 70.88(95.8), 71.91(88.6), 68.78(110.5), 67.85(117.0) -->
-      <path d="M48.0 117.0 L79.0 95.8 L141.0 88.6 L203.0 110.5 L265.0 117.0" fill="none" stroke="#257de0" stroke-width="2.2" stroke-linejoin="round"/>
-      <circle cx="48.0" cy="117.0" r="5.0" fill="#257de0" stroke="#fff" stroke-width="1.4"/>
-      <circle cx="79.0" cy="95.8" r="5.0" fill="#257de0" stroke="#fff" stroke-width="1.4"/>
-      <circle cx="141.0" cy="88.6" r="5.4" fill="#257de0" stroke="#fff" stroke-width="1.4"/>
-      <circle cx="203.0" cy="110.5" r="5.0" fill="#257de0" stroke="#fff" stroke-width="1.4"/>
-      <circle cx="265.0" cy="117.0" r="5.0" fill="#c0483e" stroke="#fff" stroke-width="1.4"/>
-      <text class="v" x="141.0" y="76.0" text-anchor="middle" style="fill:#1a58a8">71.9</text>
-      <text class="v" x="257.0" y="136.0" text-anchor="middle" style="fill:#c0483e">67.9</text>
-      <!-- Hard (ochre): 54.14(213.0), 56.36(197.5), 57.65(188.4), 56.40(197.2), 53.58(216.9) -->
-      <path d="M48.0 213.0 L79.0 197.5 L141.0 188.4 L203.0 197.2 L265.0 216.9" fill="none" stroke="#b98a45" stroke-width="2.2" stroke-linejoin="round"/>
-      <circle cx="48.0" cy="213.0" r="5.0" fill="#b98a45" stroke="#fff" stroke-width="1.4"/>
-      <circle cx="79.0" cy="197.5" r="5.0" fill="#b98a45" stroke="#fff" stroke-width="1.4"/>
-      <circle cx="141.0" cy="188.4" r="5.4" fill="#b98a45" stroke="#fff" stroke-width="1.4"/>
-      <circle cx="203.0" cy="197.2" r="5.0" fill="#b98a45" stroke="#fff" stroke-width="1.4"/>
-      <circle cx="265.0" cy="216.9" r="5.0" fill="#c0483e" stroke="#fff" stroke-width="1.4"/>
-      <text class="v" x="141.0" y="176.0" text-anchor="middle" style="fill:#8a6225">57.7</text>
-      <text class="v" x="257.0" y="236.0" text-anchor="middle" style="fill:#c0483e">53.6</text>
-    </svg>
-
-    <!-- Panel 3: Data efficiency & comfort collapse on Test14-hard (y in [60, 242], 50..90% -> 4.55 px/%) -->
-    <svg viewBox="0 0 276 286" role="img" aria-label="Test14-hard scores and Comfort at 10%, 30%, and 100% training data over equal 43,295 steps. Tied-Fixed Comfort drops from 85.3% to 66.9% at 10% data.">
-      <text class="h" x="0" y="14">Data fraction: Hard &amp; Comfort (% ↑)</text>
-      <text x="0" y="35">Equal 43,295 steps (Seed 17)</text>
-      <line x1="30" x2="276" y1="242.0" y2="242.0" stroke="#8f98a3"/>
-      <line x1="30" x2="276" y1="151.0" y2="151.0" stroke="#dfe3e8"/>
-      <line x1="30" x2="276" y1="60.0" y2="60.0" stroke="#dfe3e8"/>
-      <text x="23" y="247.0" text-anchor="end">50</text>
-      <text x="23" y="156.0" text-anchor="end">70</text>
-      <text x="23" y="65.0" text-anchor="end">90</text>
-      <!-- Exact log10 x in [54, 256]: log10(10)=1->54.0, log10(30)=1.4771->150.4, log10(100)=2->256.0 -->
-      <text x="54.0" y="262" text-anchor="middle">10%</text>
-      <text x="150.4" y="262" text-anchor="middle">30%</text>
-      <text x="256.0" y="262" text-anchor="middle">100%</text>
-      <text x="153.0" y="283" text-anchor="middle">Training frames (log scale)</text>
-      <!-- Exact y = 242 - 4.55 * (pct - 50) -->
-      <!-- Tied Comfort (ochre dashed): 66.91(165.1), 78.68(111.5), 85.29(81.4) -->
-      <path d="M54.0 165.1 L150.4 111.5 L256.0 81.4" fill="none" stroke="#b98a45" stroke-width="2.2" stroke-dasharray="5 3" stroke-linejoin="round"/>
-      <circle cx="54.0" cy="165.1" r="5.0" fill="#c0483e" stroke="#fff" stroke-width="1.4"/>
-      <circle cx="150.4" cy="111.5" r="5.0" fill="#b98a45" stroke="#fff" stroke-width="1.4"/>
-      <circle cx="256.0" cy="81.4" r="5.0" fill="#b98a45" stroke="#fff" stroke-width="1.4"/>
-      <text class="v" x="48.0" y="146.0" text-anchor="start" style="fill:#c0483e">66.9 Comf</text>
-      <text class="v" x="252.0" y="71.0" text-anchor="end" style="fill:#8a6225">85.3</text>
-      <!-- Untied Hard (charcoal): 55.97(214.8), 61.90(187.9), 62.14(186.8) -->
-      <path d="M54.0 214.8 L150.4 187.9 L256.0 186.8" fill="none" stroke="#333b45" stroke-width="2.0" stroke-linejoin="round"/>
-      <circle cx="54.0" cy="214.8" r="5.2" fill="none" stroke="#333b45" stroke-width="1.8"/>
-      <circle cx="150.4" cy="187.9" r="4.6" fill="#333b45" stroke="#fff" stroke-width="1.3"/>
-      <circle cx="256.0" cy="186.8" r="4.6" fill="#333b45" stroke="#fff" stroke-width="1.3"/>
-      <!-- Tied Hard (blue): 55.65(216.3), 57.28(208.9), 60.34(195.0) -->
-      <path d="M54.0 216.3 L150.4 208.9 L256.0 195.0" fill="none" stroke="#257de0" stroke-width="2.2" stroke-linejoin="round"/>
-      <circle cx="54.0" cy="216.3" r="4.4" fill="#257de0" stroke="#fff" stroke-width="1.2"/>
-      <circle cx="150.4" cy="208.9" r="5.0" fill="#257de0" stroke="#fff" stroke-width="1.4"/>
-      <circle cx="256.0" cy="195.0" r="5.0" fill="#257de0" stroke="#fff" stroke-width="1.4"/>
-      <text class="v" x="252.0" y="213.0" text-anchor="end" style="fill:#1a58a8">60.3 Hard</text>
+      <text x="152.0" y="283" text-anchor="middle">Official nuPlan / interPlan suites</text>
     </svg>
   </div>
 </figure>
-<p class="fnote">Classical references run live on the exact same scenarios remain ahead of all pure-ML planners: PDM-Closed scores 90.1 / 75.2 / 41.8% and IDM scores 75.4 / 62.3 / 31.5%.</p>
-
-<figure>
-  <img src="media/hard_categories_and_deltas.png" alt="Test14-hard breakdown across all 14 official nuPlan scenario types and per-scenario paired delta waterfalls across 272 scenarios.">
-  <figcaption>Test14-hard (272 scenarios, 160 unique logs). Left: performance across all 14 official nuPlan driving categories. Right: sorted per-scenario paired deltas showing broad Iso-Param wins (+5.16 pp, 109 wins vs. 88 losses, 75 exact ties) against symmetric Iso-FLOP parity (+1.14 pp, 107 vs. 98, 67 ties, n.s.).</figcaption>
-</figure>
+<p class="fnote">Classical rule-based baselines run live on nuPlan remain ahead of all pure-ML planners: PDM-Closed scores 90.1 / 75.2 / 41.8% and IDM scores 75.4 / 62.3 / 31.5%. On Waymo v4, all 1,000 cold scenes use custom <code>vec_sim</code> with exact causal local route projection (single seed 17).</p>
 
 <section id="abstract" class="sub abstract">
   <h3>Abstract</h3>
-  <p>Weight-tied iterative looping trades unique parameters for repeated computation through a shared transformer core, but its value for closed-loop autonomous driving has rarely been separated from parameter count, handcrafted post-processing, or simulator confounders. Built directly on Apache-2.0 planTF with zero Frenet post-processing, we compare 8-block untied cores against 2-block weight-tied cores looped four times under exact analytical training-FLOP parity across 43,295 optimizer steps and three seeds on official nuPlan Test14-random (220), Test14-hard (272), and interPlan (80). At exact Iso-FLOP parity, looping removes 75% of core transformer weights (45.6% total) with no statistically resolved difference across any benchmark, while reducing across-seed SD on Test14-hard by 2.8&times;. At matched parameters (5.65M), looping outperforms shallow untied depth by +5.16 pp on Test14-hard (95% log-clustered CI [+1.79, +8.81]) and +8.70 pp at 128d on Test14-random ([+4.02, +13.38]). Finally, we evaluate dynamic variable-depth looping, HybridMuonAdamW, equal-step reduced-data training, analytical GPU roofline telemetry, and bitwise-paired native closed-loop RL (GSPO vs. GRPO), documenting both where looping helps and where naive depth extension, variance-based routing, and narrow-batch training fail.</p>
+  <p>Weight-tied iterative looping trades unique parameters for repeated computation through a shared transformer core, but its real closed-loop trade-offs in autonomous driving have rarely been separated from parameter count, surrounding architectural bugs, or inference latency. We evaluate looped versus untied planning transformers across two complementary regimes: (1) <b>13,020 official nuPlan and interPlan episodes</b> built directly on Apache-2.0 planTF under exact 0-FLOP parity across 43,295 steps and three seeds, and (2) <b>102 real Waymo Open Motion Dataset (WOMD) runs</b> spanning a 75-run v1 diagnostic sweep and a controlled v4 architectural study (8,192 train / 256 dev / 1,000 cold scenes) adding seven targeted fixes: DepthLoRA per-loop specialization, learned Huginn concatenation adapters, post-coda-only supervision, 4-step ReinFlow noisy flow matching, interactive cross-agent world modeling, causal local route projection, and end-to-end compiled GSPO RL plus On-Policy Self-Distillation (OPSD, K=8&rarr;K=2). At nuPlan Iso-FLOP parity, looping saves 75% of core weights with statistical parity and 2.8&times; lower seed variance, while beating equal-parameter shallow depth by +5.16 pp on Test14-hard ([+1.79, +8.81]). On Waymo v4, fixing the seven non-looping bugs eliminates v1's 5/75 NLL explosions (0/27) and flips open-loop 10<sup>16</sup> Iso-FLOP in favor of LoopedHuginn T1 (0.5707 vs. 0.5739 with 2.25&times; fewer weights). Post-RL on 1,000 cold scenes, 32.75M Untied T3 leads single-ego safe goals (35.3% vs. 32.4% WAMSearch T1 OPSD-K2, using 2.43&times; more total training FLOPs), while OPSD (K=8&rarr;K=2) lifts 5.06M WAMSearch T1 by +16.00 pp over K=2 to sit on the non-dominated train-FLOP, inference-FLOP (1.76 vs. 8.57 GF/step), and batch-64 latency (5.44 vs. 5.57 ms) Pareto frontiers. We also document honest failure modes: Huginn K=8's +6.00 pp variable self-play gain trades off &minus;11.7 pp single-ego progress, reset-only adaptive halting trails static K=4 with a 2.4&times; split-batch latency tax, and mechanistic probes show smooth depth contraction (87&ndash;89%) rather than selective dense-scene reasoning.</p>
+</section>
+</section>
+
+<section id="waymo-v4" class="group">
+  <h2>Waymo v4: Architectural Fixes, RL, OPSD &amp; Cold Pareto</h2>
+
+<section id="v4-ablation" class="sub">
+  <h3>Seven-bug architectural autopsy (v1 &rarr; v4) &amp; open-loop Iso-FLOP</h3>
+  <p><b>When v1 failed to beat Untied at closed-loop Iso-FLOP, a code-level forensic audit exposed seven surrounding non-looping bugs rather than a fundamental failure of weight tying.</b> In v1, looped models suffered simultaneous pre-coda and post-coda action supervision, state-crushing additive anchor injection, asymmetric sandwich+1/&radic;K double damping, zero per-loop parameter specialization, unimodal Gaussian NLL variance collapse (5/75 runs exploded), an uncoupled per-token world MLP, and global nearest-segment polyline projection that teleported route progress across intersections. Waymo v4 fixes all seven simultaneously on 2&times; larger real WOMD data (<b>8,192 train / 256 dev / 1,000 cold</b>, pinned <code>EMERGE-lab/GPUDrive</code> rev <code>96fdbc29</code>).</p>
+
+  <figure>
+    <div class="opts">
+      <div>
+        <svg viewBox="0 0 248 134" role="img" aria-label="UntiedChinchilla v4: 10 unique transformer blocks (prelude, 8 core, coda) plus 4-step ReinFlow action head">
+          <rect x="14" y="10" width="220" height="22" rx="4" fill="#eef1f5" stroke="#8f98a3" stroke-width="1.2"/>
+          <text x="124" y="25" text-anchor="middle" font-size="11" fill="#333b45">Prelude + Vectorized Scene Tokens (128&times;32)</text>
+          <path d="M124 32v8" stroke="#8f98a3" stroke-width="1.4"/>
+          <g stroke="#333b45" stroke-width="1.0">
+            <rect x="14" y="42" width="24" height="36" rx="3" fill="#333b45" fill-opacity="0.08"/>
+            <rect x="42" y="42" width="24" height="36" rx="3" fill="#333b45" fill-opacity="0.10"/>
+            <rect x="70" y="42" width="24" height="36" rx="3" fill="#333b45" fill-opacity="0.12"/>
+            <rect x="98" y="42" width="24" height="36" rx="3" fill="#333b45" fill-opacity="0.14"/>
+            <rect x="126" y="42" width="24" height="36" rx="3" fill="#333b45" fill-opacity="0.16"/>
+            <rect x="154" y="42" width="24" height="36" rx="3" fill="#333b45" fill-opacity="0.18"/>
+            <rect x="182" y="42" width="24" height="36" rx="3" fill="#333b45" fill-opacity="0.20"/>
+            <rect x="210" y="42" width="24" height="36" rx="3" fill="#333b45" fill-opacity="0.24"/>
+          </g>
+          <text x="124" y="64" text-anchor="middle" font-size="10.6" font-weight="700" fill="#1c2127">10 Unique Blocks (Pre + 8 Core + Coda)</text>
+          <path d="M124 78v8" stroke="#8f98a3" stroke-width="1.4"/>
+          <rect x="14" y="88" width="220" height="24" rx="4" fill="#eef1f5" stroke="#333b45" stroke-width="1.2"/>
+          <text x="124" y="104" text-anchor="middle" font-size="11" font-weight="600" fill="#1c2127">4-Step Pre-Tanh ReinFlow Head</text>
+        </svg>
+        <b>UntiedChinchilla v4 (T3)</b>
+        <span>10 unique blocks &middot; K=1 fixed</span>
+        <span class="n">32.75M<small>8.57 GF/step &middot; 1.28e17 total FLOPs</small></span>
+      </div>
+
+      <div class="o">
+        <svg viewBox="0 0 248 134" role="img" aria-label="LoopedHuginn v4: Prelude, learned concatenation adapter, 2 shared blocks with rank-8 DepthLoRA looped K times, and Coda">
+          <rect x="14" y="10" width="220" height="22" rx="4" fill="#e8f1fd" stroke="#257de0" stroke-width="1.2"/>
+          <text x="124" y="25" text-anchor="middle" font-size="11" font-weight="600" fill="#1a58a8">Prelude (1 block) &rarr; z0 Anchor</text>
+          <path d="M124 32v8" stroke="#257de0" stroke-width="1.4"/>
+          <rect x="34" y="42" width="160" height="36" rx="4" fill="#257de0" fill-opacity="0.16" stroke="#257de0" stroke-width="1.6"/>
+          <text x="114" y="57" text-anchor="middle" font-size="10.8" font-weight="700" fill="#1a58a8">W_adapt([RMS(h), z0])</text>
+          <text x="114" y="71" text-anchor="middle" font-size="10" fill="#1a58a8">2 Shared Blocks + DepthLoRA (2.6%)</text>
+          <path d="M194 60h18v-20h-196v20h14" fill="none" stroke="#257de0" stroke-width="1.6"/>
+          <rect x="198" y="48" width="38" height="16" rx="8" fill="#257de0"/>
+          <text x="217" y="60" text-anchor="middle" font-size="9.5" font-weight="700" fill="#fff">K=1..8</text>
+          <path d="M124 78v8" stroke="#257de0" stroke-width="1.4"/>
+          <rect x="14" y="88" width="220" height="24" rx="4" fill="#e8f1fd" stroke="#257de0" stroke-width="1.2"/>
+          <text x="124" y="104" text-anchor="middle" font-size="10.8" font-weight="600" fill="#1a58a8">Coda (1 block) &rarr; ReinFlow + HaltHead</text>
+        </svg>
+        <b>LoopedHuginn v4 (T2)</b>
+        <span>Prelude + 2&times;K + DepthLoRA + Coda</span>
+        <span class="n">7.96M<small>&minus;75.7% params &middot; 9.52e16 FLOPs</small></span>
+      </div>
+
+      <div>
+        <svg viewBox="0 0 248 134" role="img" aria-label="LoopedWAMSearch v4: recurrent core coupled with cross-agent WorldTransition and learned attention WorldCritic plus OPSD K=8 to K=2 student">
+          <rect x="14" y="10" width="220" height="22" rx="4" fill="#e7f6ef" stroke="#1f8a65" stroke-width="1.2"/>
+          <text x="124" y="25" text-anchor="middle" font-size="11" font-weight="600" fill="#166549">Prelude &rarr; Latent State h0</text>
+          <path d="M124 32v8" stroke="#1f8a65" stroke-width="1.4"/>
+          <rect x="20" y="42" width="112" height="36" rx="4" fill="#1f8a65" fill-opacity="0.16" stroke="#1f8a65" stroke-width="1.6"/>
+          <text x="76" y="57" text-anchor="middle" font-size="10.5" font-weight="700" fill="#166549">2 Shared + DepthLoRA</text>
+          <text x="76" y="71" text-anchor="middle" font-size="9.5" fill="#166549">Cross-Agent WorldModel</text>
+          <path d="M132 60h12" stroke="#1f8a65" stroke-width="1.5"/>
+          <rect x="144" y="42" width="90" height="36" rx="4" fill="#fef3c7" stroke="#d97706" stroke-width="1.4"/>
+          <text x="189" y="57" text-anchor="middle" font-size="10" font-weight="700" fill="#92400e">WorldCritic</text>
+          <text x="189" y="71" text-anchor="middle" font-size="9.5" fill="#92400e">OPSD K=8&rarr;K=2</text>
+          <path d="M124 78v8" stroke="#1f8a65" stroke-width="1.4"/>
+          <rect x="14" y="88" width="220" height="24" rx="4" fill="#e7f6ef" stroke="#1f8a65" stroke-width="1.2"/>
+          <text x="124" y="104" text-anchor="middle" font-size="10.8" font-weight="600" fill="#166549">Coda &rarr; ReinFlow (1.76 GF @ K=2)</text>
+        </svg>
+        <b>LoopedWAMSearch v4 (T1)</b>
+        <span>Interactive world-critic loop + OPSD</span>
+        <span class="n" style="color:#1f8a65">5.06M<small>&minus;84.5% params &middot; 5.28e16 FLOPs</small></span>
+      </div>
+    </div>
+    <figcaption>Waymo v4 architectural arms (exact 0.00% analytical vs. <code>FlopCounterMode</code> error across all 60 meta-device rows; DepthLoRA adds 2.60% / 2.83% parameters on Huginn / WAMSearch).</figcaption>
+  </figure>
+
+  <div class="parts">
+    <div class="r">
+      <div><small><em>Fixes #1&ndash;#3 &middot; Core Recurrence</em></small><b>Post-coda-only supervision + learned W_adapt + symmetric QK-Norm</b></div>
+      <p style="margin:0;font-size:16px">Eliminated v1's pre-coda/post-coda head clash, replaced additive anchor crushing with <code>W_adapt([RMSNorm(h), z0])</code>, and removed asymmetric <code>1/&radic;K</code> damping. Added rank-8 zero-init <b>DepthLoRA</b> (&lt;2.9% params) + AdaLN loop conditioning.</p>
+    </div>
+    <div class="r">
+      <div><small><em>Fixes #4&ndash;#5 &middot; Action &amp; World Model</em></small><b>4-step pre-tanh ReinFlow + cross-agent WorldTransition</b></div>
+      <p style="margin:0;font-size:16px">Replaced v1's collapsing unimodal Gaussian NLL (5/75 explosions) with bounded-noise 4-step ReinFlow (<code>&sigma;&isin;[0.0498, 0.3012]</code>) &rarr; <b>0/27 explosions</b>. Upgraded WAMSearch's world transition to action-conditioned cross-agent attention.</p>
+    </div>
+    <div class="r">
+      <div><small><em>Fixes #6&ndash;#7 &middot; Simulator &amp; Pipeline</em></small><b>Causal local route projection + compiled GSPO RL &amp; OPSD</b></div>
+      <p style="margin:0;font-size:16px">Fixed v1's global polyline progress teleportation with local monotonic window projection (reducing v1's <code>r=+0.545</code> inversion toward flat zero: <code>r=+0.060</code> ODE L1, <code>&minus;0.014</code> ADE), and compiled <code>vec_sim</code> to <b>82,780 steps/s</b> to complete Stages 0&ndash;4 end-to-end.</p>
+    </div>
+  </div>
+
+  <p class="figp"><b>Stage-2 Open-Loop Iso-FLOP result (27 runs, 10<sup>15</sup>&ndash;10<sup>16</sup> FLOPs; 0.001% FLOP spread on RL parents, 0.94% max across all 27 runs):</b> At 10<sup>16</sup> FLOPs, <b>LoopedHuginn T1 (3.87M)</b> achieves the best open-loop ReinFlow loss across all 27 runs (<b>0.5707</b> vs. Untied T1 <b>0.5739</b> at 8.71M; WAMSearch T1 <b>0.5796</b> at 5.06M), and at T3 width Huginn (14.28M) also beats Untied (32.75M, 10 unique blocks): <b>0.8210 vs. 0.8308</b>. Yet pre-RL closed-loop dev safety (256 scenes) still exhibits covariate shift under repeated passes (Untied T3 2.50 ep: <b>33.20%</b>; WAMSearch T1 6.78 ep: <b>28.12%</b>; Huginn T2 4.17 ep: <b>23.05%</b>), motivating Stage-3 closed-loop RL.</p>
+
+  <figure class="dark-fig">
+    <div class="dark-frame"><img src="media/v4_isoflop_and_ablation.png" alt="Waymo v4 3-panel xAI-obsidian figure: A. Open-loop Iso-FLOP win for LoopedHuginn T1; B. Pre-RL closed-loop frontier across 27 runs; C. v1 to v4 Spearman inversion reduction."></div>
+    <figcaption>27 real WOMD Stage-2 runs (8,192 train / 256 dev, B=512, seed 17, 0/27 explosions vs. 5/75 in v1). Left: LoopedHuginn T1 (3.87M) edges Untied T1 (8.71M) on open-loop ReinFlow loss at 10<sup>16</sup> FLOPs. Middle: Pre-RL closed-loop frontier winners selected for Stage 3 RL. Right: v1's severe +0.545 inversion drops to flat near-zero (+0.060 ODE L1, &minus;0.014 ADE, +0.119 loss); honest note: open-loop proxies remain uncorrelated with pre-RL closed-loop safety.</figcaption>
+  </figure>
+
+  <details><summary>Exact Stage-2 frontier winner &amp; 10<sup>16</sup> open-loop comparison table</summary><div class="fold">
+    <div class="tbl"><table id="t-v4-stage2"><caption>Stage-2 10<sup>16</sup> FLOPs frontier winners (selected by highest 256-scene dev safe-goal rate) plus loss-minimizing T1 rows (seed 17, 155,648 expert chunks).</caption>
+      <thead><tr><th>Model (10<sup>16</sup> FLOPs)</th><th>Unique N</th><th>Updates</th><th>Eff. epochs</th><th>Action loss &darr;</th><th>ODE L1 &darr;</th><th>ADE / FDE (m) &darr;</th><th>Dev safe (256) &uarr;</th></tr></thead>
+      <tbody>
+        <tr><td>Untied T1 (loss-best)</td><td>8.71M</td><td>2,766</td><td>9.10</td><td>0.5739</td><td>0.0967</td><td>0.070 / 0.158</td><td>16.41%</td></tr>
+        <tr class="first"><td>LoopedHuginn T1 (loss-best #1)</td><td><b>3.87M</b></td><td>2,582</td><td>8.49</td><td><b>0.5707</b></td><td><b>0.0959</b></td><td><b>0.069 / 0.153</b></td><td>21.48%</td></tr>
+        <tr><td>Untied T3 (RL parent)</td><td>32.75M</td><td>760</td><td>2.50</td><td>0.8308</td><td>0.1029</td><td>0.076 / 0.172</td><td><b>33.20%</b></td></tr>
+        <tr><td>LoopedHuginn T2 (RL parent)</td><td>7.96M</td><td>1,267</td><td>4.17</td><td>0.6418</td><td>0.1016</td><td>0.086 / 0.197</td><td>23.05%</td></tr>
+        <tr class="first"><td>LoopedWAMSearch T1 (RL parent)</td><td>5.06M</td><td>2,061</td><td>6.78</td><td>0.5796</td><td>0.0960</td><td><b>0.069 / 0.155</b></td><td>28.12%</td></tr>
+      </tbody></table></div>
+  </div></details>
+</section>
+
+<section id="v4-pareto" class="sub">
+  <h3>1,000-scene cold Pareto: GSPO RL, OPSD (K=8&rarr;K=2) &amp; systems trade-offs</h3>
+  <p><b>Post-RL on 1,000 scene-disjoint cold WOMD scenarios, static looping does not overtake 32.75M Untied T3 on single-ego safe goals, but On-Policy Self-Distillation (OPSD, K=8&rarr;K=2) transforms a 5.06M looped model into a Pareto-frontier policy.</b> Stage-3 compiled GSPO RL collected &ge;511k active transitions per arm (with KL rollback guard at 0.02); because Untied T3 and Huginn T2 took 2.90&times; and 2.09&times; more RL FLOPs than WAMSearch T1 to clear the 500k transition floor, <b>end-to-end training FLOPs were not equal</b> (Untied 1.284&times;10<sup>17</sup> vs. Huginn 9.524&times;10<sup>16</sup> vs. WAMSearch 5.084&times;10<sup>16</sup>). Stage-3.5 OPSD then rolled out each looped student at fast K=2 over 150,000 drifted states and distilled its own frozen K=8 RL teacher for &lt;4% extra compute.</p>
+
+  <div class="stats" role="table" aria-label="WAMSearch T1 OPSD K=8 to K=2 compression versus K=2, K=8, and Untied T3">
+    <div class="r" role="row">
+      <div class="f" role="columnheader"></div>
+      <div role="columnheader"><svg width="34" height="4" viewBox="0 0 34 4" aria-hidden="true"><path d="M0 2H34" stroke="#d97706" stroke-width="3"/></svg>WAM OPSD-K2 (5.06M)</div>
+      <div role="columnheader"><svg width="34" height="4" viewBox="0 0 34 4" aria-hidden="true"><path d="M0 2H34" stroke="var(--s-stock)" stroke-width="3" stroke-dasharray="6 4"/></svg>Untied T3 RL (32.75M)</div>
+    </div>
+    <div class="r" role="row">
+      <div class="f" role="rowheader"><b>+16.00 pp</b><small>cold safe-goal gain over base K=2 (16.4% &rarr; 32.4%; +1.50 pp vs K=8)</small></div>
+      <div class="o" role="cell"><i style="color:#d97706">32.4%</i><small>45.4% progress</small></div>
+      <div class="u" role="cell"><i>35.3%</i><small>39.8% progress</small></div>
+    </div>
+    <div class="r" role="row">
+      <div class="f" role="rowheader"><b>&minus;79.5%</b><small>inference FLOPs per step vs. Untied (&minus;68.7% vs. K=8 teacher)</small></div>
+      <div class="o" role="cell"><i style="color:#d97706">1.76 GF</i><small>5.44 ms B64</small></div>
+      <div class="u" role="cell"><i>8.57 GF</i><small>5.57 ms B64</small></div>
+    </div>
+    <div class="r" role="row">
+      <div class="f" role="rowheader"><b>&minus;58.9%</b><small>total end-to-end training FLOPs vs. Untied (&minus;84.5% weights)</small></div>
+      <div class="o" role="cell"><i style="color:#d97706">5.28e16</i><small>3.9% OPSD cost</small></div>
+      <div class="u" role="cell"><i>1.28e17</i><small>0 OPSD cost</small></div>
+    </div>
+  </div>
+  <p class="note">Honest safety disclosure (Codex Audit A): WAM OPSD-K2 trails Untied T3 by &minus;2.90 pp [&minus;5.70, &minus;0.10] on single-ego safe goals and has higher collision (+4.60 pp) and offroad (+12.00 pp) despite +5.58 pp higher progress and 2.43&times; lower total training compute. On compiled Batch-1 A100 latency, WAM OPSD-K2 is 24.8% slower than Untied (5.33 vs. 4.27 ms) due to sequential recurrent depth, while beating Untied at Batch-64 (5.44 vs. 5.57 ms).</p>
+
+  <figure class="dark-fig">
+    <div class="dark-frame"><img src="media/v4_cold_pareto_and_rl.png" alt="Waymo v4 1,000-scene cold Pareto frontier showing WAMSearch OPSD-K2 at 32.4% / 1.76 GF on the non-dominated frontier and single-ego vs variable multi-agent self-play safety."></div>
+    <figcaption>1,000 scene-disjoint cold WOMD scenarios (80 steps, 10,000-resample paired bootstrap 95% CIs reproduced to 7.11&times;10<sup>&minus;15</sup>). Left: WAMSearch scales monotonically K=1&rarr;K=8 (16.0&rarr;30.9%) and OPSD-K2 leaps to 32.4% at 1.76 GF/step on the non-dominated Pareto frontier. Right: Single-ego safe goals vs. variable multi-agent self-play safety (2&ndash;16 controlled agents, mean 6.74, no progress gate). Huginn K=8 and OPSD-K2 lead self-play safety (18.1% / 17.8% vs. 12.1% Untied) via conservative low-progress driving (&minus;11.7 pp single-ego progress; 150/199 successes record zero progress).</figcaption>
+  </figure>
+
+  <p class="figp"><b>Systems lesson on dynamic depth vs. offline OPSD:</b> Reset-only <code>HaltHead</code> routing (<code>Adaptive-IsoFLOP</code>, spending 92.1% of K=4 FLOPs by sending 21.1% of scenarios to K=8) statistically beats <code>MatchedRandom</code> on WAMSearch (<b>+1.625 pp [+0.64, +2.60]</b>, 21.1% vs. 19.5%) while failing on Huginn (&minus;0.525 pp, n.s.). Yet on BOTH architectures it loses decisively to fixed K=4 (&minus;4.80 pp W, &minus;17.10 pp H) and pays a <b>2.39&ndash;2.46&times; Batch-64 latency penalty</b> (20.73 vs. 8.69 ms W; 14.38 vs. 5.86 ms H) because heterogeneous K=2/K=8 batches force split GPU kernel dispatches. Distilling K=8 offline into uniform K=2 via OPSD delivers strictly higher accuracy AND 3.8&times; lower Batch-64 latency (5.44 vs. 20.73 ms).</p>
+
+  <details><summary>Complete 15-policy 1,000-scene cold scoreboard, paired CIs, FLOPs &amp; latency</summary><div class="fold">
+    <div class="tbl"><table id="t-v4-pareto"><caption>All 15 evaluated policies on 1,000 cold WOMD scenes (seed 17, 10,000 paired resamples). Zero-progress successes (yielding/stationary scenes) are disclosed for U K1 (150/353), H K4 (147/310), H K8 (150/199), H OPSD (150/194), W K8 (147/309), W OPSD (147/324).</caption>
+      <thead><tr><th>Policy</th><th>C<sub>total</sub></th><th>GF/step</th><th>B1 / B64 ms</th><th>Safe goal % [95% CI]</th><th>Col / Off %</th><th>Prog %</th><th>Self-play % [95% CI]</th></tr></thead>
+      <tbody>
+        <tr class="first"><td>Untied T3 RL K=1 (32.75M)</td><td>1.28e17</td><td>8.57</td><td>4.27 / 5.57</td><td><b>35.3</b> [32.3, 38.2]</td><td><b>11.0 / 8.2</b></td><td>39.8</td><td>12.1 [10.1, 14.2]</td></tr>
+        <tr><td>Huginn T2 RL K=1 (7.96M)</td><td>9.52e16</td><td>2.01</td><td>3.12 / 3.09</td><td>13.4 [11.3, 15.5]</td><td>18.1 / 60.4</td><td>13.0</td><td>0.1 [0.0, 0.3]</td></tr>
+        <tr><td>Huginn T2 RL K=2</td><td>9.52e16</td><td>3.05</td><td>4.10 / 4.09</td><td>12.3 [10.3, 14.4]</td><td>18.5 / 61.5</td><td>14.1</td><td>0.0 [0.0, 0.0]</td></tr>
+        <tr><td>Huginn T2 RL K=4</td><td>9.52e16</td><td>5.14</td><td>6.08 / 5.86</td><td>31.0 [28.1, 33.9]</td><td>13.9 / 20.9</td><td>39.2</td><td>4.2 [3.0, 5.5]</td></tr>
+        <tr class="first"><td>Huginn T2 RL K=8</td><td>9.52e16</td><td>9.31</td><td>9.89 / 9.33</td><td>19.9 [17.5, 22.4]</td><td>12.7 / 10.0</td><td>28.1</td><td><b>18.1</b> [15.7, 20.5]</td></tr>
+        <tr><td>Huginn T2 OPSD-K2</td><td>9.88e16</td><td>3.05</td><td><b>4.05 / 4.14</b></td><td>19.4 [17.0, 21.9]</td><td>15.0 / 11.1</td><td>26.1</td><td>17.8 [15.4, 20.2]</td></tr>
+        <tr><td>Huginn T2 Adaptive (27.7% K8)</td><td>9.52e16</td><td>4.87</td><td>5.93 / 14.38</td><td>13.9 [11.8, 16.1]</td><td>16.6 / 47.2</td><td>21.5</td><td>4.5 [3.3, 5.8]</td></tr>
+        <tr><td>Huginn T2 MatchedRandom</td><td>9.52e16</td><td>4.87</td><td>5.82 / 13.94</td><td>14.4 [12.4, 16.4]</td><td>16.9 / 46.9</td><td>18.2</td><td>5.3 [4.5, 6.5]</td></tr>
+        <tr><td>WAMSearch T1 RL K=1 (5.06M)</td><td>5.08e16</td><td><b>1.12</b></td><td>3.69 / 3.78</td><td>16.0 [13.8, 18.3]</td><td>15.6 / 48.6</td><td>10.4</td><td>0.2 [0.0, 0.5]</td></tr>
+        <tr><td>WAMSearch T1 RL K=2</td><td>5.08e16</td><td>1.76</td><td>5.35 / 5.50</td><td>16.4 [14.1, 18.7]</td><td>14.8 / 48.0</td><td>12.3</td><td>0.3 [0.0, 0.7]</td></tr>
+        <tr><td>WAMSearch T1 RL K=4</td><td>5.08e16</td><td>3.04</td><td>8.72 / 8.69</td><td>25.9 [23.2, 28.7]</td><td>12.9 / 33.4</td><td>37.7</td><td>2.3 [1.4, 3.3]</td></tr>
+        <tr><td>WAMSearch T1 RL K=8</td><td>5.08e16</td><td>5.62</td><td>15.48 / 14.92</td><td>30.9 [28.1, 33.8]</td><td>13.7 / 21.5</td><td>42.2</td><td>5.5 [4.1, 7.0]</td></tr>
+        <tr class="first"><td>WAMSearch T1 OPSD-K2</td><td><b>5.28e16</b></td><td>1.76</td><td>5.33 / 5.44</td><td>32.4 [29.6, 35.3]</td><td>15.6 / 20.2</td><td><b>45.4</b></td><td>5.1 [3.8, 6.5]</td></tr>
+        <tr><td>WAMSearch T1 Adaptive (21.1% K8)</td><td>5.08e16</td><td>2.81</td><td>8.08 / 20.73</td><td>21.1 [18.6, 23.7]</td><td>13.9 / 41.1</td><td>21.4</td><td>1.2 [0.6, 1.9]</td></tr>
+        <tr><td>WAMSearch T1 MatchedRandom</td><td>5.08e16</td><td>2.81</td><td>8.16 / 19.73</td><td>19.5 [17.3, 21.8]</td><td>14.3 / 42.5</td><td>18.6</td><td>1.1 [0.6, 1.5]</td></tr>
+      </tbody></table></div>
+    <p><b>Key paired deltas vs. Untied T3 RL K=1:</b> WAM OPSD-K2 safe goal &minus;2.90 pp [&minus;5.70, &minus;0.10], collision +4.60 pp [+2.10, +7.00], offroad +12.00 pp [+9.60, +14.40], progress +5.58 pp [+4.20, +6.96], self-play &minus;7.00 pp [&minus;9.00, &minus;5.10]. Huginn K=8 safe goal &minus;15.40 pp [&minus;17.80, &minus;13.00], self-play +6.00 pp [+3.70, +8.40]. Huginn OPSD-K2 self-play +5.70 pp [+3.40, +8.00]; OPSD vs. K=8 collision rises +2.30 pp [+0.80, +3.90] on Huginn and +1.90 pp [&minus;0.20, +3.90] on WAMSearch.</p>
+  </div></details>
+</section>
+
+<section id="v4-probes" class="sub">
+  <h3>Mechanistic recurrence probes &amp; A100 BF16 roofline</h3>
+  <p><b>Post-coda prefix readouts across all 1,000 cold scenes prove smooth iterative contraction (87&ndash;89% action-delta decay from K=1&rarr;2 to K=7&rarr;8), but do <em>not</em> establish dense-specific extra reasoning.</b> Comparing 483 dense scenes (&ge;6 moving vehicles at reset) against 517 nominal scenes, dense-scene action refinement <code>||a<sub>k</sub> &minus; a<sub>k&minus;1</sub>||<sub>2</sub></code> decays monotonically from 0.282&rarr;0.036 (Huginn; 0.280 full-cohort initial mean) and 0.195&rarr;0.023 (WAMSearch; 0.200 full-cohort initial mean) with virtually identical trajectories across dense and nominal splits (&lt;1% final action difference; +4.0% / +9.2% larger final hidden delta on dense). This explains why reset-state halting cannot reliably separate hard from easy scenes.</p>
+  <p><b>JAX Scaling Book A100-40GB BF16 roofline:</b> Compiled T3 Untied reaches <b>134.8 TFLOP/s (43.2% MFU)</b>, Huginn T3 reaches <b>35.8% MFU</b>, and WAMSearch T3 reaches <b>35.2% MFU</b> (all below the 201 F/B A100 ridge; compiled <code>vec_sim</code> hits <b>82,780 steps/s</b>, +15% over v1's 72,009 steps/s). Honest disclosure: our Stage-0 implemented T3 gate was 32% MFU (all 9/9 cells passed), whereas the original spec's aspirational 40% T3 bar was cleared only by Untied T3.</p>
+
+  <figure class="dark-fig">
+    <div class="dark-frame"><img src="media/v4_mechanistic_probes_and_roofline.png" alt="Waymo v4 mechanistic loop refinement probes on 483 dense vs 517 nominal cold scenes alongside JAX Scaling Book A100-40GB BF16 roofline reaching 43.2% MFU and 82,780 env steps/s."></div>
+    <figcaption>Left: Mean action refinement <code>||a<sub>k</sub> &minus; a<sub>k&minus;1</sub>||<sub>2</sub></code> across loop transitions 1&rarr;8 (483 dense &ge;6 moving vehicles vs. 517 nominal cold scenes), confirming smooth depth contraction without strong dense-vs-nominal separation. Right: A100-SXM4-40GB BF16 roofline (B=512 compiled vs. eager) plus 82,780 steps/s compiled <code>vec_sim</code>.</figcaption>
+  </figure>
 </section>
 </section>
 
 <section id="waymo" class="group">
-  <h2>Waymo Scaling</h2>
+  <h2>Waymo v1: 75-Run Diagnostic Sweep</h2>
 
 <section id="waymo-chinchilla" class="sub">
   <h3>2-OOM Chinchilla Iso-FLOP grid &amp; open- vs. closed-loop decoupling</h3>
@@ -853,8 +1033,8 @@ td small{display:block;font-size:13.5px;line-height:1.3;color:var(--muted)}
     <li><b>Looping clearly wins under equal parameters.</b> At 5.65M weights (256d), four loops beat shallow depth by +5.16 pp on Test14-hard ([+1.79, +8.81]); at 1.43M weights (128d), four loops beat shallow depth by +8.70 pp on Test14-random ([+4.02, +13.38]).</li>
     <li><b>At exact Iso-FLOP parity, looping buys 75% core compression and tighter seed variance, not a proven accuracy win.</b> Across three seeds on all three suites, Tied-Fixed K=4 tracks Untied-IsoFLOP within nominal 95% CIs while reducing Test14-hard seed SD by 2.8&times;.</li>
     <li><b>Naive deeper iteration and variance-based routing do not automatically scale.</b> Running trained depth K=8 drops accuracy by 4.1 pp on both nuPlan suites, and decoder-variance routing leaves 84&ndash;90% of decisions at K=4 without transferring to Test14-hard.</li>
-    <li><b>On real WOMD across 2 orders of magnitude in compute (seed 17, 4,096 scenes), looping beats untied depth on repeated-exposure action loss at 88&ndash;89% fewer weights&mdash;with clear systems trade-offs.</b> At 3&times;10<sup>16</sup> matched logical FLOPs, LoopedHuginn T1 (&minus;2.622, 3.44M) and LoopedWAMSearch T1 (&minus;2.612, 3.84M) beat UntiedChinchilla T3 (&minus;2.548, 32.18M) and avoid Untied T1's +2.05 degradation at nearly identical updates (8,304 vs. 8,293), while requiring 1.78&ndash;1.86&times; longer training time and showing inverted open- vs. closed-loop scaling association across 70 non-exploded runs (tie-adjusted Spearman r = +0.545; all 75 runs r = +0.368: peak closed-loop safety hits 48.4% at 3&times;10<sup>15</sup> Untied T3 [loss &minus;1.67], while 3&times;10<sup>16</sup> frontier winners score 15.2&ndash;21.9% [loss &minus;2.62]).</li>
-    <li><b>Pure-ML planning still trails classical closed-loop baselines, while roofline engineering unlocks 8.0&ndash;12.5&times; higher GPU utilization.</b> Live PDM-Closed (90.1 / 75.2 / 41.8%) and IDM (75.4 / 62.3 / 31.5%) remain ahead on nuPlan, and scaling from B=64/D=256 planTF (4.0&ndash;6.3% MFU) to B=512 compiled Waymo transformers raised A100 BF16 utilization to 44.4&ndash;50.2% MFU (156.8 TFLOP/s).</li>
+    <li><b>Waymo v4 (8,192 / 256 / 1,000 cold WOMD, 7 architectural fixes + GSPO RL + OPSD):</b> Removing seven surrounding non-looping bugs eliminates v1's 5/75 NLL explosions (<b>0/27</b>) and flips open-loop 10<sup>16</sup> Iso-FLOP to LoopedHuginn T1 (0.5707 vs. 0.5739, &minus;55.6% weights). Post-RL on 1,000 cold scenes, 32.75M Untied T3 still leads single-ego safe goals (<b>35.3%</b> vs. 32.4% WAMSearch OPSD-K2, using 2.43&times; more total FLOPs), while <b>OPSD (K=8&rarr;K=2)</b> lifts 5.06M WAMSearch T1 by <b>+16.00 pp</b> over K=2 to sit on the non-dominated train-FLOP, inference-FLOP (1.76 vs. 8.57 GF/step), and B64-latency (5.44 vs. 5.57 ms) Pareto frontiers. Offline OPSD dominates reset-only adaptive halting on both accuracy (+11.3 pp) and B64 latency (3.8&times; faster).</li>
+    <li><b>Waymo v1 diagnostic (75 runs, 4,096 scenes) &amp; roofline engineering:</b> v1 exposed how unimodal Gaussian NLL collapse and global polyline projection create a severe +0.545 open-vs-closed inversion. Scaling from B=64/D=256 planTF (4.0&ndash;6.3% MFU) to compiled B=512 Waymo transformers raised A100 BF16 utilization to 43.2&ndash;50.2% MFU and 82,780 compiled <code>vec_sim</code> steps/s.</li>
   </ul>
 </section>
 
@@ -867,7 +1047,8 @@ td small{display:block;font-size:13.5px;line-height:1.3;color:var(--muted)}
       <li><b>Nominal interval interpretation:</b> All 95% CIs are nominal 10,000-resample log-clustered intervals without multiple-comparison adjustment. Multi-seed intervals average paired scenario deltas across observed seeds before resampling logs, quantifying evaluation uncertainty conditional on those seeds rather than across-seed variance.</li>
       <li><b>Vendor interPlan off-lane guard patch:</b> We applied a +32 / &minus;19 line guard (vendor_interplan_nonetype_guard.patch, SHA 6887fb3e) to interPlan's agents_modifier.py to prevent NoneType crashes when ego_current_lane is None, introducing a 50 m Euclidean off-lane pedestrian activation fallback. The 60/80 subset excluding jaywalking_pedestrian and approaching_construction_zone is disclosed above.</li>
       <li><b>Stage-2B RL scope and local artifacts:</b> Stage-2B RL receipts record status="running" after Iteration-2 rollout collection began, with zero held-out RL re-evaluation. Checkpoint .pt weights and raw RL rollout tensors are archived off-host; local verification rehashed all local JSON/JSONL receipts and recorded SHA-256 sidecars.</li>
-      <li><b>Waymo 2-OOM Chinchilla scope and audit disclosures:</b> The 75-run WOMD sweep is single-seed (17), uses repeated draws over 4,096 finite training scenes (&ge;52.2 and &ge;54.5 minimum epoch equivalents at 3&times;10<sup>16</sup>, not fresh-data scaling), and bundles weight sharing with prelude/coda, anchor reinjection, sinusoidal iteration embeddings, 1/&radic;K residual scaling, and 4-depth supervision (not isolated weight sharing alone). Dev and cold splits have zero scenario-ID overlap but share 118 parent TFRecord shards. Pre-RL dev completions use custom <code>waymo_chinchilla_loop.vec_sim</code> (native GPUDrive unavailable). Stage-0 15/15 qualification used a revised analytical whole-block HBM threshold (4/15 exceed 40% MFU; no hardware HBM counters). Stage-3 eager 2M-transition RL and Stage-4 1,000-scene cold Pareto exhausted the single Colab Pro A100 balance before completion, so cold-test Waymo rollout claims are withheld.</li>
+      <li><b>Waymo v4 Run-6 scope &amp; stateless Codex Audit A (`01a2d2c3`) disclosures:</b> Single seed (17); custom <code>waymo_chinchilla_v4.vec_sim</code> backend (<code>gpudrive_available=false</code>, 0.8 s action horizon, instantaneous partner kinematics, no published external baseline); cold scenes filter for interactivity &ge;2 moving vehicles whereas train/dev do not, and 1,000/1,000 cold IDs match v1's cold manifest (disjoint from train/dev, reused research benchmark). End-to-end RL FLOPs were unequal (Untied 1.284&times;10<sup>17</sup> vs. Huginn 9.524&times;10<sup>16</sup> vs. WAMSearch 5.084&times;10<sup>16</sup> due to the 500k transition floor). Neither looped arm beat Untied on single-ego safe goals, nor cleared the signed 55% minimum target. Variable self-play controls 2&ndash;16 agents (mean 6.74, only 74 scenes had 16 agents) with no progress requirement; 150/199 (75.4%) Huginn K=8 successes record zero normalized progress. Looped RL receipts logged 0.000625&ndash;0.000886 nonzero pre-update replay KL (4.4% of the 0.02 rollback threshold) and rollback halved LR to 5e&minus;7 on U/H while W stayed at 1e&minus;6. OPSD does not establish full safety equivalence to K=8 (+2.30 pp H collision). Interactive BEV rollouts are deterministic CPU FP32 replays of sealed checkpoints and may differ on individual chaotic scenes from aggregate A100 BF16 Pareto metrics. Pre-RL 1,000-scene cold baseline was launched separately after Pass A completed.</li>
+      <li><b>Waymo v1 2-OOM Chinchilla scope and audit disclosures:</b> The 75-run WOMD sweep is single-seed (17), uses repeated draws over 4,096 finite training scenes (&ge;52.2 and &ge;54.5 minimum epoch equivalents at 3&times;10<sup>16</sup>, not fresh-data scaling), and bundles weight sharing with prelude/coda, anchor reinjection, sinusoidal iteration embeddings, 1/&radic;K residual scaling, and 4-depth supervision (not isolated weight sharing alone). Dev and cold splits have zero scenario-ID overlap but share 118 parent TFRecord shards. Pre-RL dev completions use custom <code>waymo_chinchilla_loop.vec_sim</code> (native GPUDrive unavailable). Stage-0 15/15 qualification used a revised analytical whole-block HBM threshold (4/15 exceed 40% MFU; no hardware HBM counters). Stage-3 eager 2M-transition RL and Stage-4 1,000-scene cold Pareto exhausted the single Colab Pro A100 balance before completion, so v1 cold-test Waymo rollout claims are withheld.</li>
     </ul>
   </div></details>
 </section>
@@ -901,8 +1082,17 @@ Waymo Stage 0-2 Audit Scope (01a2cf50)           : 4/4 canonical JSON seals, 75/
                                                    source hash c89efeb8..., 4096/256/1000 zero scene overlap
 Waymo Stage-0 Roofline Receipt (B=512, 15/15)    : 718a2044295f6999a49705a10b7cd304b1416c876aab14e01797dd97ac9729cf
 Waymo Stage-0 Baseline Receipt (B=256, 4/15)     : 46f2b635741511944214c67d70092bd62ac16897c961099d8cbbc6c1347b8a22
-Waymo Stage-1 Split Manifest (4096/256/1000)     : bfaae82c9a614458dcce5b52735f9e94b937f6f94e25ecfcad69fdf407630902
-Waymo Stage-2 75-Run Envelope Receipt            : 12bcd42fd48bf4b995305134f38a65c7c3ec07af0483075488f42b2f869b586f</pre>
+Waymo v1 Stage-1 Split Manifest (4096/256/1000)  : bfaae82c9a614458dcce5b52735f9e94b937f6f94e25ecfcad69fdf407630902
+Waymo v1 Stage-2 75-Run Envelope Receipt         : 12bcd42fd48bf4b995305134f38a65c7c3ec07af0483075488f42b2f869b586f
+Waymo v4 Run-6 Audit Scope (Codex 01a2d2c3)      : 13/13 JSON seals, 27/27 Stage-2 records, 8/8 checkpoints, 9,448/9,448
+                                                   zero-overlap scenes, 60/60 0-err FLOP rows, 720/720 bootstrap scalars &lt;= 7.11e-15
+Waymo v4 Signed Run Spec / Source Bundle / Tree  : 8889a227c83f... / 810e3a33f420... / 4e74e9d6b4bb...
+Waymo v4 Stage-0 Roofline Qualification Receipt  : ad8a299e5c41... (T3 MFU 43.2% / 35.8% / 35.2%, 82,780 env steps/s)
+Waymo v4 Stage-1 Split Manifest (8192/256/1000)  : f0164ce2c80c4838bd2f153fd907e102e5dedb09cd926bd07d91cf5c558f0fca
+Waymo v4 Stage-2 Envelope / Frontier Winners     : 12c5ae506ff4... / 5b0e4fda5acf...
+Waymo v4 Stage-3 RL Checkpoints (U / H / W)      : 6f9857d3e256... / ba0d9db5cfc5... / b526be04601d...
+Waymo v4 Stage-3.5 OPSD Checkpoints (H / W)      : 6df1815b1ab1... / 80a2c5dde09d...
+Waymo v4 Stage-4 1,000-Cold Pareto Receipt       : 6f715e9207edf5dadbcd0933d0b3ab97cbb2f27cfeb5c5b1008d21f03438abcf</pre>
   </div></details>
 </section>
 
@@ -1157,9 +1347,9 @@ Waymo Stage-2 75-Run Envelope Receipt            : 12bcd42fd48bf4b995305134f38a6
     var btnGrid = $('bev-mode-grid'), btnOverlay = $('bev-mode-overlay');
     if (!grid || !tabs) return;
     var DATA = null, curScene = 0, mode = 'grid', playing = true, speed = 1, tIdx = 38, lastTs = 0, canvases = [];
-    var GRID_KEYS = ['untied_T3', 'looped_huginn_T1', 'looped_wam_search_T1'];
-    var SHORT_NAME = { untied_T3: 'Untied T3', looped_huginn_T1: 'Huginn T1', looped_wam_search_T1: 'WAMSearch T1', untied_T1: 'Untied T1' };
-    var ALL_KEYS = ['untied_T3', 'looped_huginn_T1', 'looped_wam_search_T1', 'untied_T1'];
+    var GRID_KEYS = ['untied_rl', 'huginn_rl_k4', 'wam_rl_k4', 'wam_opsd_k2'];
+    var SHORT_NAME = { untied_rl: 'Untied T3 RL (K=1)', huginn_rl_k4: 'Huginn T2 RL (K=4)', wam_rl_k4: 'WAMSearch T1 RL (K=4)', wam_opsd_k2: 'WAMSearch T1 OPSD (K=2)' };
+    var ALL_KEYS = ['untied_rl', 'huginn_rl_k4', 'wam_rl_k4', 'wam_opsd_k2'];
     var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (reduced) { playing = false; playBtn.textContent = 'Play'; }
 
@@ -1349,10 +1539,10 @@ Waymo Stage-2 75-Run Envelope Receipt            : 12bcd42fd48bf4b995305134f38a6
       titleEl.textContent = scene.title;
       subEl.textContent = scene.subtitle + ' (' + scene.moving_vehicles + ' moving vehicles, human ref ' + scene.geometry.human_progress_m.toFixed(0) + ' m).';
       provEl.textContent = 'Scene ' + scene.scenario_id + ' (' + scene.source_file + ', raw SHA ' + scene.raw_sha256.slice(0, 12) + ') · Split SHA ' +
-        DATA.split_manifest_sha256.slice(0, 12) + ' · Checkpoints: T3 ' + DATA.models.untied_T3.checkpoint_sha256.slice(0, 8) +
-        ', Huginn ' + DATA.models.looped_huginn_T1.checkpoint_sha256.slice(0, 8) +
-        ', WAM ' + DATA.models.looped_wam_search_T1.checkpoint_sha256.slice(0, 8) +
-        ', Untied-T1 ' + DATA.models.untied_T1.checkpoint_sha256.slice(0, 8) + '.';
+        DATA.split_manifest_sha256.slice(0, 12) + ' · CPU FP32 deterministic replay (individual chaotic scenes may differ from A100 BF16 aggregate Pareto) · Checkpoints: U-RL ' + DATA.models.untied_rl.checkpoint_sha256.slice(0, 8) +
+        ', H-RL ' + DATA.models.huginn_rl_k4.checkpoint_sha256.slice(0, 8) +
+        ', W-RL ' + DATA.models.wam_rl_k4.checkpoint_sha256.slice(0, 8) +
+        ', W-OPSD ' + DATA.models.wam_opsd_k2.checkpoint_sha256.slice(0, 8) + '.';
       grid.className = 'bev-grid' + (mode === 'overlay' ? ' overlay' : '');
       grid.textContent = '';
       canvases = [];
@@ -1375,7 +1565,7 @@ Waymo Stage-2 75-Run Envelope Receipt            : 12bcd42fd48bf4b995305134f38a6
           var nm = document.createElement('span');
           nm.textContent = SHORT_NAME[k] || m.label;
           var mp = document.createElement('span');
-          mp.className = 'mparams'; mp.textContent = m.params;
+          mp.className = 'mparams'; mp.textContent = m.params + ' · ' + m.cold_safe_goal_pct.toFixed(1) + '% cold';
           st.appendChild(nm); st.appendChild(mp);
           left.appendChild(dot); left.appendChild(st);
           var badge = document.createElement('span');
@@ -1391,12 +1581,12 @@ Waymo Stage-2 75-Run Envelope Receipt            : 12bcd42fd48bf4b995305134f38a6
         tile.className = 'bev-tile';
         var cv = document.createElement('canvas');
         cv.setAttribute('role', 'img');
-        cv.setAttribute('aria-label', 'All four 3e16 Waymo models overlaid on one BEV map');
+        cv.setAttribute('aria-label', 'All four 1e16 Waymo v4 models overlaid on one BEV map (reactive traffic shown for Untied T3)');
         var meta = document.createElement('div');
         meta.className = 'bev-meta';
         var summary = ALL_KEYS.map(function (k) {
-          return DATA.models[k].label.split(' ')[0] + ' ' + DATA.models[k].scale + ': ' + scene.rollouts[k].status;
-        }).join('  ·  ');
+          return (SHORT_NAME[k] || DATA.models[k].label).split(' (')[0] + ': ' + scene.rollouts[k].status;
+        }).join('  ·  ') + '  (traffic: Untied T3)';
         meta.textContent = summary;
         meta.style.color = '#cbd5e1';
         tile.appendChild(cv); tile.appendChild(meta);
@@ -1443,13 +1633,13 @@ Waymo Stage-2 75-Run Envelope Receipt            : 12bcd42fd48bf4b995305134f38a6
       drawFrame();
     });
     btnGrid.addEventListener('click', function () {
-      mode = 'grid'; btnGrid.setAttribute('aria-pressed', 'true'); btnOverlay.setAttribute('aria-pressed', 'false'); buildView();
+      mode = 'grid'; btnGrid.setAttribute('aria-pressed', 'true'); btnOverlay.setAttribute('aria-pressed', 'false'); if (DATA) buildView();
     });
     btnOverlay.addEventListener('click', function () {
-      mode = 'overlay'; btnGrid.setAttribute('aria-pressed', 'false'); btnOverlay.setAttribute('aria-pressed', 'true'); buildView();
+      mode = 'overlay'; btnGrid.setAttribute('aria-pressed', 'false'); btnOverlay.setAttribute('aria-pressed', 'true'); if (DATA) buildView();
     });
 
-    fetch('media/bev_demo_rollouts.json').then(function (r) { return r.json(); }).then(function (d) {
+    fetch('media/bev_demo_rollouts_v4.json').then(function (r) { return r.json(); }).then(function (d) {
       DATA = d;
       tabs.textContent = '';
       DATA.scenes.forEach(function (sc, idx) {
@@ -1468,7 +1658,7 @@ Waymo Stage-2 75-Run Envelope Receipt            : 12bcd42fd48bf4b995305134f38a6
       window.addEventListener('resize', drawFrame);
       requestAnimationFrame(tick);
     }).catch(function () {
-      titleEl.textContent = 'Closed-loop BEV rollouts require HTTP serving (media/bev_demo_rollouts.json).';
+      titleEl.textContent = 'Closed-loop BEV rollouts require HTTP serving (media/bev_demo_rollouts_v4.json).';
     });
   }
   function openHash() {
