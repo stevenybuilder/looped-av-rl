@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Looped vs. Untied Planning Transformers: Closed-Loop Iso-FLOP, RL, OPSD &amp; Pareto Study</title>
-<meta name="description" content="Audited empirical study of weight-tied looped transformers versus untied depth across 13,020 nuPlan/interPlan episodes and 102 Waymo Open Motion Dataset runs (v1 75-run diagnostic + v4 7-bug architectural ablation, GSPO RL, OPSD K=8->K=2 distillation, and 1,000-scene cold Pareto).">
+<title>Looped vs. Untied Planning Transformers: Exact 26 PF Iso-FLOP, CUDA Graphs &amp; Forensic Study</title>
+<meta name="description" content="Independent Codex-audited study of weight-tied looped transformers versus untied depth across exact 26.0 PF (+/-0.10%) Waymo WOMD closed-loop control (N=1,000 cold_fresh, 915 inferred 20s clusters, 5 classical controls, real RTX 4090 static CUDA Graphs), 102 prior Waymo runs, and 13,020 official nuPlan/interPlan episodes.">
 <link rel="icon" href="data:,">
 <style>
 :root{color-scheme:light;--ink:#1c2127;--text:#333b45;--muted:#5d6672;--rule:#dfe3e8;--tint:#f5f7f9;--link:#1a58a8;
@@ -206,6 +206,7 @@ td small{display:block;font-size:13.5px;line-height:1.3;color:var(--muted)}
 <div class="contents"><button type="button" class="contents-toggle" aria-expanded="false" aria-controls="nav-links"><b>Contents</b><span>Summary</span></button>
 <nav class="toc" id="nav-links" aria-label="Page contents"><ul>
   <li><a class="top" href="#overview">Overview</a><ul><li><a href="#top">Summary</a></li><li><a href="#bev-demo">Live Cold BEV</a></li><li><a href="#abstract">Abstract</a></li></ul></li>
+  <li><a class="top" href="#waymo-v5">Waymo v5.9.2 (26 PF)</a><ul><li><a href="#v5-isoflop">Exact Iso-FLOP &amp; Controls</a></li><li><a href="#v5-mechanisms">K=8 Collapse &amp; Forensics</a></li><li><a href="#v5-serving">RTX 4090 CUDA Graphs</a></li></ul></li>
   <li><a class="top" href="#waymo-v4">Waymo v4</a><ul><li><a href="#v4-ablation">7-Bug Autopsy &amp; Iso-FLOP</a></li><li><a href="#v4-pareto">1,000-Scene Pareto &amp; OPSD</a></li><li><a href="#v4-probes">Probes &amp; A100 Roofline</a></li></ul></li>
   <li><a class="top" href="#waymo">Waymo v1</a><ul><li><a href="#waymo-chinchilla">75-Run Inversion Autopsy</a></li><li><a href="#waymo-roofline">v1 Roofline &amp; Trade-offs</a></li></ul></li>
   <li><a class="top" href="#approach">nuPlan Setup</a><ul><li><a href="#architectures">Three ways to spend FLOPs</a></li><li><a href="#protocol">Experimental controls</a></li><li><a href="#calibration">Calibration discovery</a></li></ul></li>
@@ -220,9 +221,10 @@ td small{display:block;font-size:13.5px;line-height:1.3;color:var(--muted)}
   <p class="aff">Columbia University</p>
   <p class="mail"><a href="mailto:sy3473@columbia.edu">sy3473@columbia.edu</a></p>
   <div class="buttons">
+    <a href="#v5-isoflop"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 6-7"/></svg><span>26 PF Iso-FLOP</span></a>
+    <a href="#v5-serving"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg><span>RTX 4090 CUDA Graphs</span></a>
+    <a href="#v5-mechanisms"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4m0 4h.01"/></svg><span>K=8 &amp; OPSD Forensics</span></a>
     <a href="#bev-demo"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg><span>Cold BEV Demo</span></a>
-    <a href="#v4-pareto"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 6-7"/></svg><span>1,000-Scene Pareto</span></a>
-    <a href="#v4-ablation"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4"/></svg><span>7-Bug v1&rarr;v4</span></a>
     <a href="https://github.com/stevenybuilder/looped-av-rl" title="View the repository on GitHub"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 6.5 2 12l5.5 5.5M16.5 6.5 22 12l-5.5 5.5M13.8 4l-3.6 16"/></svg><span>Code</span></a>
     <a href="#provenance"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 12l2 2 4-4"/><path d="M12 3l7 4v5c0 5-3.5 8-7 9-3.5-1-7-4-7-9V7l7-4z"/></svg><span>Receipts</span></a>
   </div>
@@ -231,35 +233,36 @@ td small{display:block;font-size:13.5px;line-height:1.3;color:var(--muted)}
 <section id="overview" class="group first">
   <h2 class="vh">Overview</h2>
 
-<div class="kpis" aria-label="Audited headline experimental metrics">
-  <div class="kpi" style="--kpi-c:#d97706">
-    <span class="val">32.4%</span>
-    <span class="lbl">OPSD-K2 @ 1.76 GF (+16 pp)</span>
-    <span class="sub">WAMSearch T1 (5.06M, &minus;84.5% weights, &minus;58.9% train FLOPs vs Untied)</span>
-  </div>
-  <div class="kpi" style="--kpi-c:#257de0">
-    <span class="val">35.3%</span>
-    <span class="lbl">Untied T3 single-ego (+2.9 pp)</span>
-    <span class="sub">32.75M leads WAM OPSD-K2 ([+0.10, +5.70]) using 2.43&times; more total FLOPs</span>
+<div class="kpis" aria-label="Codex-audited v5.9.2 headline experimental metrics">
+  <div class="kpi" style="--kpi-c:#0284c7">
+    <span class="val">1.99&times;</span>
+    <span class="lbl">Faster B1 CUDA Graph (H3 PASS)</span>
+    <span class="sub">Huginn T2 (8.18M, 4.0&times; smaller): 0.295 vs 0.586 ms B1; 2.36&times; B64 @ 25.98 PF</span>
   </div>
   <div class="kpi" style="--kpi-c:#1f8a65">
-    <span class="val">0.5707</span>
-    <span class="lbl">Open-loop Iso-FLOP win (1e16)</span>
-    <span class="sub">Huginn T1 (3.87M) beats Untied T1 (8.71M, 0.5739); 0/27 explosions vs 5/75 v1</span>
+    <span class="val">41.6 vs 42.8%</span>
+    <span class="lbl">Matched 26.0 PF (&plusmn;0.10%, H1 FAIL)</span>
+    <span class="sub">WAM &Delta;=&minus;1.23 pp [&minus;5.21, +2.85]; all 26 PF neural arms trail IDM (59.7%)</span>
   </div>
-  <div class="kpi" style="--kpi-c:#0284c7">
-    <span class="val">+5.16 pp</span>
-    <span class="lbl">nuPlan Iso-Param &amp; &minus;75% core</span>
-    <span class="sub">Test14-hard at 5.65M ([+1.79, +8.81]); 0-FLOP parity with 2.8&times; tighter seed SD</span>
+  <div class="kpi" style="--kpi-c:#dc2626">
+    <span class="val">&minus;8.63 pp</span>
+    <span class="lbl">WAM K=2&rarr;K=8 Loop Collapse</span>
+    <span class="sub">41.55%&rarr;32.92% (+121 unsafe scenes @ 10.2 GF); OPSD retained update 0</span>
+  </div>
+  <div class="kpi" style="--kpi-c:#d97706">
+    <span class="val">+14.80 pp</span>
+    <span class="lbl">Huginn IL&rarr;RL/OPSD Recovery</span>
+    <span class="sub">Lowest IL loss (1.154) &rarr; 26.1% cold K2 &rarr; 40.94%; +3.20 pp 16-agent self-play</span>
   </div>
 </div>
 
 <div class="tldr">
-  <p><b class="label">TL;DR</b> <b>Audited Iso-FLOP, RL, and OPSD verdict across 13,020 nuPlan/interPlan episodes and 102 Waymo runs (1,040.5 PFLOP, independently verified to 7.11&times;10<sup>&minus;15</sup> across 720 bootstrap scalars):</b></p>
+  <p><b class="label">TL;DR</b> <b>Codex-audited verdict (Waymo Chinchilla v5.9.2, exact 26.0 PF &plusmn; 0.10% across 4 primary arms on N=1,000 fresh shard-disjoint WOMD scenarios, 915 inferred 20s clusters, 5 classical controls, and 1,000-replay RTX 4090 static CUDA Graphs; plus 102 prior Waymo runs &amp; 13,020 nuPlan/interPlan episodes):</b></p>
   <ul>
-    <li><b>Stage-2 Open-Loop Iso-FLOP (Waymo v4, 27 runs, 8,192 scenes; 0.001% FLOP spread on RL parents, 0.94% max across grid):</b> Fixing seven non-looping v1 bugs (DepthLoRA, learned Huginn adapter, post-coda-only supervision, 4-step ReinFlow, causal local routes) eliminates v1's 5/75 NLL explosions (<b>0/27</b>) and flips open-loop Iso-FLOP at 10<sup>16</sup>: <b>LoopedHuginn T1 (3.87M, 0.5707)</b> beats <b>Untied T1 (8.71M, 0.5739)</b> with 2.25&times; fewer weights.</li>
-    <li><b>Stage-4 1,000-Scene Cold Pareto (Post-RL GSPO + OPSD K=8&rarr;K=2):</b> Static looping alone does <b>not</b> beat 32.75M Untied T3 RL (<b>35.3%</b> single-ego safe goal, 1.28&times;10<sup>17</sup> total FLOPs). However, <b>WAMSearch T1 OPSD-K2 (5.06M)</b> jumps <b>+16.00 pp [+13.50, +18.50]</b> over K=2 to <b>32.4%</b> (and +5.58 pp higher route progress: 45.4% vs. 39.8%) for 3.9% extra distillation FLOPs&mdash;sitting on the non-dominated train-FLOP, infer-FLOP, and B64-latency Pareto frontiers using <b>58.9% less total train FLOPs</b> and <b>79.5% fewer infer FLOPs/step</b> (5.44 vs. 5.57 ms B64; caveat: +4.6 pp collision and +12.0 pp offroad vs. Untied).</li>
-    <li><b>Honest negative findings:</b> (1) Huginn T2 K=8 raises variable-agent self-play safety (2&ndash;16 agents, mean 6.7, no progress gate) by <b>+6.00 pp [+3.70, +8.40]</b> over Untied (18.1% vs. 12.1%; OPSD-K2 retains 17.8%), but drops single-ego progress by &minus;11.7 pp (75.4% of Huginn K=8 successes record zero progress&mdash;conservative survival, not proven conflict resolution). (2) Reset-only <code>HaltHead</code> routing beats MatchedRandom on WAMSearch (+1.625 pp [+0.64, +2.60]) but trails static K=4 (&minus;4.80 pp) and suffers a 2.4&times; B64 split-batch latency penalty (20.7 vs. 8.7 ms)&mdash;showing why offline OPSD beats naive dynamic batch routing on current GPUs.</li>
+    <li><b>Deployment Speed Wins, Iso-FLOP Driving Does Not (H3 PASS / H1 FAIL):</b> At matched 25.97&ndash;25.98 PF logical compute (&le;0.104% error; 103/103 RL steps at 0.0 initial KL), <b>8.18M LoopedHuginn T2</b> runs <b>1.99&times; faster at B1</b> (0.295 vs. 0.586 ms p95) and <b>2.36&times; faster at B64</b> (2.655 vs. 6.278 ms) with <b>4.00&times; fewer parameters</b> than 32.76M Untied T3 RL (<b>1.62&times; / 2.32&times;</b> for 9.99M LoopedWAM T2). Neither recurrent arm clears H1 superiority or &minus;2 pp noninferiority (<b>Untied 42.79%</b> vs. <b>WAM 41.55%</b> [&minus;5.21, +2.85] and <b>Huginn 40.94%</b> [&minus;6.02, +2.40], with Huginn +5.20 pp collisions). Crucially, <b>all four 26 PF neural arms still lose decisively to Const-Vel (49.45%) and IDM-Route (59.68%)</b>.</li>
+    <li><b>Deeper Test-Time Loops Actively Hurt Closed-Loop Driving:</b> Unrolling LoopedWAM from K=2 to K=8 spends <b>3.22&times; more inference FLOPs</b> (3.16&rarr;10.19 GF, 3.57&times; slower B1) while <b>losing &minus;8.63 pp [&minus;11.56, &minus;5.85]</b> (41.55%&rarr;32.92%, adding +121 unsafe moving failures across 811 moving scenes). Pure Huginn is flat-to-negative at K=8 (38.35%&rarr;37.48%, &minus;0.86 pp).</li>
+    <li><b>Open-Loop Loss Paradox &amp; Tensor-Level Distillation Forensics:</b> At 10 PF IL, LoopedHuginn hits the <b>lowest open-loop validation loss (1.154 vs. Untied 1.250)</b>&mdash;yet at that lowest-loss step (1,058) its closed-loop dev driving crashes to <b>19.34%</b> (and its selected K2 IL scores 26.14% cold before RL+OPSD lifts it <b>+14.80 pp [+11.19, +18.55]</b> to 40.94%, with 82% of the gain from RL and +3.20 pp higher 16-agent self-play). On LoopedWAM, independent checkpoint forensics proved <b>OPSD selected update 0 (95/95 tensor storages byte-identical to its 21.99 PF RL parent)</b> after K8 failed its teacher gate&mdash;meaning its +12.08 pp H2 margin over fresh-init Small Untied OPSD (29.47%) reflects a pipeline/inheritance advantage rather than working OPSD distillation.</li>
+    <li><b>nuPlan / interPlan Official Baselines (13,020 episodes):</b> Under 3-seed exact 0-FLOP parity on Apache-2.0 planTF, weight-tied K=4 saves 75% of core weights with statistical parity and 2.8&times; tighter seed SD while beating equal-parameter shallow depth by <b>+5.16 pp [+1.79, +8.81]</b> on Test14-hard.</li>
   </ul>
 </div>
 
@@ -297,86 +300,86 @@ td small{display:block;font-size:13.5px;line-height:1.3;color:var(--muted)}
 
 <figure class="headline">
   <div class="key">
-    <span><svg width="13" height="13" viewBox="0 0 13 13" aria-hidden="true"><circle cx="6.5" cy="6.5" r="6" fill="#257de0"/></svg>LoopedHuginn v4 / nuPlan Tied</span>
-    <span><svg width="13" height="13" viewBox="0 0 13 13" aria-hidden="true"><circle cx="6.5" cy="6.5" r="6" fill="#1f8a65"/></svg>LoopedWAMSearch v4</span>
-    <span><svg width="13" height="13" viewBox="0 0 13 13" aria-hidden="true"><circle cx="6.5" cy="6.5" r="6" fill="#d97706"/></svg>OPSD (K=8 &rarr; K=2)</span>
-    <span><svg width="13" height="13" viewBox="0 0 13 13" aria-hidden="true"><circle cx="6.5" cy="6.5" r="6" fill="#333b45"/></svg>Untied Baseline</span>
-    <span><svg width="13" height="13" viewBox="0 0 13 13" aria-hidden="true"><circle cx="6.5" cy="6.5" r="6" fill="#8b95a1"/></svg>Iso-Param Control</span>
+    <span><svg width="13" height="13" viewBox="0 0 13 13" aria-hidden="true"><circle cx="6.5" cy="6.5" r="6" fill="#257de0"/></svg>LoopedHuginn T2 (8.18M)</span>
+    <span><svg width="13" height="13" viewBox="0 0 13 13" aria-hidden="true"><circle cx="6.5" cy="6.5" r="6" fill="#1f8a65"/></svg>LoopedWAM T2 (9.99M)</span>
+    <span><svg width="13" height="13" viewBox="0 0 13 13" aria-hidden="true"><circle cx="6.5" cy="6.5" r="6" fill="#d97706"/></svg>Classical / OPSD Highlight</span>
+    <span><svg width="13" height="13" viewBox="0 0 13 13" aria-hidden="true"><circle cx="6.5" cy="6.5" r="6" fill="#333b45"/></svg>Untied T3 (32.76M)</span>
+    <span><svg width="13" height="13" viewBox="0 0 13 13" aria-hidden="true"><circle cx="6.5" cy="6.5" r="6" fill="#8b95a1"/></svg>Small Untied (7.86M)</span>
   </div>
   <div class="three">
-    <!-- Panel 1: Waymo v4 Cold 1,000-Scene Depth Scaling + OPSD (y in [60, 242], 0..40% -> 4.55 px/%) -->
-    <svg viewBox="0 0 276 286" role="img" aria-label="Waymo v4 1,000 cold scenes single-ego safe goal: WAMSearch K1 16.0%, K2 16.4%, K4 25.9%, K8 30.9%, OPSD-K2 32.4%; Huginn K1 13.4%, K2 12.3%, K4 31.0%, K8 19.9%; Untied T3 K1 reference 35.3%.">
-      <text class="h" x="0" y="14">Waymo v4: depth &amp; OPSD (% ↑)</text>
-      <text x="0" y="35">1,000 cold scenes (single-ego safe goal)</text>
+    <!-- Panel 1: Waymo v5.9.2 Exact 26 PF vs Classical Controls (y in [60, 242], 0..70% -> 2.60 px/%) -->
+    <svg viewBox="0 0 276 286" role="img" aria-label="Waymo v5.9.2 exact 26 PF cold_fresh moving safe goal (811 moving scenes): IDM-Route 59.7%, Const-Vel 49.5%, Untied T3 RL 42.8%, LoopedWAM T2 41.6%, LoopedHuginn T2 40.9%, Small Untied OPSD 29.5%.">
+      <text class="h" x="0" y="14">v5.9.2: 26 PF vs. classical (% ↑)</text>
+      <text x="0" y="35">1,000 cold_fresh (811 moving scenes)</text>
       <line x1="28" x2="276" y1="242.0" y2="242.0" stroke="#8f98a3"/>
-      <line x1="28" x2="276" y1="151.0" y2="151.0" stroke="#dfe3e8"/>
-      <line x1="28" x2="276" y1="60.0" y2="60.0" stroke="#dfe3e8"/>
+      <line x1="28" x2="276" y1="164.0" y2="164.0" stroke="#dfe3e8"/>
+      <line x1="28" x2="276" y1="86.0" y2="86.0" stroke="#dfe3e8"/>
       <text x="22" y="247.0" text-anchor="end">0</text>
-      <text x="22" y="156.0" text-anchor="end">20</text>
-      <text x="22" y="65.0" text-anchor="end">40</text>
-      <!-- Untied T3 RL K1 reference 35.3% -> y = 242 - 4.55*35.3 = 81.4 -->
-      <line x1="28" x2="276" y1="81.4" y2="81.4" stroke="#333b45" stroke-width="1.4" stroke-dasharray="5 3"/>
-      <text class="v" x="274" y="75.0" text-anchor="end" style="fill:#333b45">Untied T3: 35.3%</text>
-      <!-- x positions: K1=52, K2=106, K4=174, K8=248 -->
-      <text x="52" y="262" text-anchor="middle">K=1</text>
-      <text x="106" y="262" text-anchor="middle">K=2</text>
-      <text x="174" y="262" text-anchor="middle">K=4</text>
-      <text x="248" y="262" text-anchor="middle">K=8</text>
-      <text x="152" y="283" text-anchor="middle">Executed loop depth (or OPSD @ K=2)</text>
-      <!-- WAMSearch (green): 16.0(169.2), 16.4(167.4), 25.9(124.2), 30.9(101.4) -->
-      <path d="M52 169.2 L106 167.4 L174 124.2 L248 101.4" fill="none" stroke="#1f8a65" stroke-width="2.2" stroke-linejoin="round"/>
-      <circle cx="52" cy="169.2" r="4.8" fill="#1f8a65" stroke="#fff" stroke-width="1.3"/>
-      <circle cx="106" cy="167.4" r="4.8" fill="#1f8a65" stroke="#fff" stroke-width="1.3"/>
-      <circle cx="174" cy="124.2" r="4.8" fill="#1f8a65" stroke="#fff" stroke-width="1.3"/>
-      <circle cx="248" cy="101.4" r="5.2" fill="#1f8a65" stroke="#fff" stroke-width="1.3"/>
-      <text class="v" x="248" y="93.0" text-anchor="middle" style="fill:#1f8a65">30.9</text>
-      <!-- Huginn (blue): 13.4(181.0), 12.3(186.0), 31.0(101.0), 19.9(151.5) -->
-      <path d="M52 181.0 L106 186.0 L174 101.0 L248 151.5" fill="none" stroke="#257de0" stroke-width="2.2" stroke-linejoin="round"/>
-      <circle cx="52" cy="181.0" r="4.8" fill="#257de0" stroke="#fff" stroke-width="1.3"/>
-      <circle cx="106" cy="186.0" r="4.8" fill="#257de0" stroke="#fff" stroke-width="1.3"/>
-      <circle cx="174" cy="101.0" r="5.2" fill="#257de0" stroke="#fff" stroke-width="1.3"/>
-      <circle cx="248" cy="151.5" r="4.8" fill="#257de0" stroke="#fff" stroke-width="1.3"/>
-      <text class="v" x="174" y="92.5" text-anchor="middle" style="fill:#1a58a8">31.0</text>
-      <text class="v" x="248" y="168.5" text-anchor="middle" style="fill:#1a58a8">19.9</text>
-      <!-- WAMSearch OPSD-K2: 32.4% -> y = 94.6 at x=106 -->
-      <path d="M106 167.4 L106 98.0" fill="none" stroke="#d97706" stroke-width="1.6" stroke-dasharray="3 2"/>
-      <circle cx="106" cy="94.6" r="6.0" fill="#d97706" stroke="#fff" stroke-width="1.5"/>
-      <text class="v" x="96" y="106.0" text-anchor="end" style="fill:#b45309">OPSD</text>
-      <text class="v" x="96" y="121.0" text-anchor="end" style="fill:#b45309">32.4%</text>
-      <text x="112" y="148" font-size="11.5" style="fill:#b45309">+16.0 pp</text>
+      <text x="22" y="169.0" text-anchor="end">30</text>
+      <text x="22" y="91.0" text-anchor="end">60</text>
+      <!-- Bars y = 242 - 2.60 * pct; centers 46, 86, 128, 168, 208, 248 -->
+      <path d="M35 242V90.8q0 -4 4 -4h14q4 0 4 4V242z" fill="#d97706"/>
+      <text class="v" x="46" y="80.0" text-anchor="middle" style="fill:#b45309">59.7</text>
+      <text x="46" y="260" text-anchor="middle" style="font-size:11px">IDM</text>
+
+      <path d="M75 242V117.4q0 -4 4 -4h14q4 0 4 4V242z" fill="#eab308"/>
+      <text class="v" x="86" y="106.5" text-anchor="middle" style="fill:#a16207">49.5</text>
+      <text x="86" y="260" text-anchor="middle" style="font-size:11px">C-Vel</text>
+
+      <path d="M117 242V134.7q0 -4 4 -4h14q4 0 4 4V242z" fill="#333b45"/>
+      <text class="v" x="128" y="124.0" text-anchor="middle">42.8</text>
+      <text x="128" y="260" text-anchor="middle" style="font-size:11px">Untied</text>
+
+      <path d="M157 242V138.0q0 -4 4 -4h14q4 0 4 4V242z" fill="#1f8a65"/>
+      <text class="v" x="168" y="127.0" text-anchor="middle" style="fill:#166549">41.6*</text>
+      <text x="168" y="260" text-anchor="middle" style="font-size:11px">WAM</text>
+
+      <path d="M197 242V139.6q0 -4 4 -4h14q4 0 4 4V242z" fill="#257de0"/>
+      <text class="v" x="208" y="128.5" text-anchor="middle" style="fill:#1a58a8">40.9</text>
+      <text x="208" y="260" text-anchor="middle" style="font-size:11px">Huginn</text>
+
+      <path d="M237 242V169.4q0 -4 4 -4h14q4 0 4 4V242z" fill="#8b95a1"/>
+      <text class="v" x="248" y="158.5" text-anchor="middle" style="fill:#5d6672">29.5</text>
+      <text x="248" y="260" text-anchor="middle" style="font-size:11px">Sm-U</text>
+      <text x="152" y="283" text-anchor="middle">All 4 learned arms trail IDM &amp; Const-Vel</text>
     </svg>
 
-    <!-- Panel 2: Waymo v4 Variable Multi-Agent Self-Play Safety (y in [60, 242], 0..25% -> 7.28 px/%) -->
-    <svg viewBox="0 0 276 286" role="img" aria-label="Waymo v4 variable multi-agent self-play safety (2 to 16 controlled agents, mean 6.7, no progress gate): Untied T3 12.1%, Huginn K4 4.2%, Huginn K8 18.1%, Huginn OPSD-K2 17.8%, WAMSearch OPSD-K2 5.1%.">
-      <text class="h" x="0" y="14">Variable self-play safety (% ↑)</text>
-      <text x="0" y="35">2&ndash;16 agents (mean 6.7; no progress gate)</text>
+    <!-- Panel 2: Waymo v5.9.2 Test-Time Depth Scaling K2 -> K4 -> K8 (y in [60, 242], 25..46% -> 8.67 px/%) -->
+    <svg viewBox="0 0 276 286" role="img" aria-label="Waymo v5.9.2 closed-loop depth scaling K2 to K8: LoopedWAM RL drops from 41.55% at K2 to 41.18% at K4 to 32.92% at K8 (-8.63 pp); LoopedHuginn RL is 38.22%, 38.35%, 37.48% while Huginn OPSD-K2 reaches 40.94%.">
+      <text class="h" x="0" y="14">v5.9.2: K=8 depth collapse (% ↑)</text>
+      <text x="0" y="35">More loops hurt closed-loop WAM (&minus;8.6 pp)</text>
       <line x1="28" x2="276" y1="242.0" y2="242.0" stroke="#8f98a3"/>
-      <line x1="28" x2="276" y1="169.2" y2="169.2" stroke="#dfe3e8"/>
-      <line x1="28" x2="276" y1="96.4" y2="96.4" stroke="#dfe3e8"/>
-      <text x="22" y="247.0" text-anchor="end">0</text>
-      <text x="22" y="174.2" text-anchor="end">10</text>
-      <text x="22" y="101.4" text-anchor="end">20</text>
-      <!-- Bars y = 242 - 7.28 * pct; centers 50, 100, 150, 200, 250 -->
-      <path d="M38 242V157.9q0 -4 4 -4h16q4 0 4 4V242z" fill="#333b45"/>
-      <text class="v" x="50" y="147.0" text-anchor="middle">12.1</text>
-      <text x="50" y="260" text-anchor="middle" style="font-size:11.5px">Untied</text>
-
-      <path d="M88 242V215.4q0 -4 4 -4h16q4 0 4 4V242z" fill="#93c5fd"/>
-      <text class="v" x="100" y="205.0" text-anchor="middle" style="fill:#1a58a8">4.2</text>
-      <text x="100" y="260" text-anchor="middle" style="font-size:11.5px">H-K4</text>
-
-      <path d="M138 242V114.2q0 -4 4 -4h16q4 0 4 4V242z" fill="#257de0"/>
-      <text class="v" x="150" y="103.0" text-anchor="middle" style="fill:#1a58a8">18.1</text>
-      <text x="150" y="260" text-anchor="middle" style="font-size:11.5px">H-K8</text>
-
-      <path d="M188 242V116.4q0 -4 4 -4h16q4 0 4 4V242z" fill="#d97706"/>
-      <text class="v" x="200" y="105.0" text-anchor="middle" style="fill:#b45309">17.8</text>
-      <text x="200" y="260" text-anchor="middle" style="font-size:11.5px">H-OP</text>
-
-      <path d="M238 242V208.9q0 -4 4 -4h16q4 0 4 4V242z" fill="#1f8a65"/>
-      <text class="v" x="250" y="198.0" text-anchor="middle" style="fill:#1f8a65">5.1</text>
-      <text x="250" y="260" text-anchor="middle" style="font-size:11.5px">W-OP</text>
-      <text x="152" y="283" text-anchor="middle">H-K8 &Delta; = +6.00 pp (low-progress trade-off)</text>
+      <line x1="28" x2="276" y1="155.3" y2="155.3" stroke="#dfe3e8"/>
+      <line x1="28" x2="276" y1="68.7" y2="68.7" stroke="#dfe3e8"/>
+      <text x="22" y="247.0" text-anchor="end">25</text>
+      <text x="22" y="160.3" text-anchor="end">35</text>
+      <text x="22" y="73.7" text-anchor="end">45</text>
+      <!-- Untied T3 RL ref 42.79% -> y = 242 - 8.67*(42.79-25) = 87.8 -->
+      <line x1="28" x2="276" y1="87.8" y2="87.8" stroke="#333b45" stroke-width="1.3" stroke-dasharray="5 3"/>
+      <text class="v" x="274" y="81.0" text-anchor="end" style="fill:#333b45">Untied: 42.8%</text>
+      <!-- x positions: K2=62, K4=152, K8=244 -->
+      <text x="62" y="262" text-anchor="middle">K=2</text>
+      <text x="152" y="262" text-anchor="middle">K=4</text>
+      <text x="244" y="262" text-anchor="middle">K=8</text>
+      <text x="152" y="283" text-anchor="middle">Executed depth (3.0 &rarr; 10.2 GF/step)</text>
+      <!-- WAM RL (green): 41.55(98.5), 41.18(101.7), 32.92(173.3) -->
+      <path d="M62 98.5 L152 101.7 L244 173.3" fill="none" stroke="#1f8a65" stroke-width="2.4" stroke-linejoin="round"/>
+      <circle cx="62" cy="98.5" r="5.0" fill="#1f8a65" stroke="#fff" stroke-width="1.3"/>
+      <circle cx="152" cy="101.7" r="5.0" fill="#1f8a65" stroke="#fff" stroke-width="1.3"/>
+      <circle cx="244" cy="173.3" r="5.2" fill="#dc2626" stroke="#fff" stroke-width="1.3"/>
+      <text class="v" x="62" y="89.5" text-anchor="middle" style="fill:#166549">41.6</text>
+      <text class="v" x="152" y="93.5" text-anchor="middle" style="fill:#166549">41.2</text>
+      <text class="v" x="244" y="191.0" text-anchor="middle" style="fill:#dc2626">32.9</text>
+      <!-- Huginn RL (blue): 38.22(127.4), 38.35(126.3), 37.48(133.8) -->
+      <path d="M62 127.4 L152 126.3 L244 133.8" fill="none" stroke="#257de0" stroke-width="2.2" stroke-linejoin="round"/>
+      <circle cx="62" cy="127.4" r="4.8" fill="#257de0" stroke="#fff" stroke-width="1.3"/>
+      <circle cx="152" cy="126.3" r="4.8" fill="#257de0" stroke="#fff" stroke-width="1.3"/>
+      <circle cx="244" cy="133.8" r="4.8" fill="#257de0" stroke="#fff" stroke-width="1.3"/>
+      <text class="v" x="62" y="144.5" text-anchor="middle" style="fill:#1a58a8">38.2</text>
+      <text class="v" x="244" y="124.5" text-anchor="middle" style="fill:#1a58a8">37.5</text>
+      <!-- Huginn OPSD-K2: 40.94 -> y=103.8 -->
+      <circle cx="62" cy="103.8" r="5.5" fill="#d97706" stroke="#fff" stroke-width="1.4"/>
+      <text x="72" y="112" font-size="11" font-weight="700" style="fill:#b45309">H-OPSD 40.9%</text>
     </svg>
 
     <!-- Panel 3: nuPlan Official Benchmarks (bars, y in [60, 242], 0..100% -> 1.82 px/%) -->
@@ -411,16 +414,111 @@ td small{display:block;font-size:13.5px;line-height:1.3;color:var(--muted)}
     </svg>
   </div>
 </figure>
-<p class="fnote">Classical rule-based baselines run live on nuPlan remain ahead of all pure-ML planners: PDM-Closed scores 90.1 / 75.2 / 41.8% and IDM scores 75.4 / 62.3 / 31.5%. On Waymo v4, all 1,000 cold scenes use custom <code>vec_sim</code> with exact causal local route projection (single seed 17).</p>
+<p class="fnote">Honest benchmark grounding: classical controllers beat all learned ML policies in BOTH domains&mdash;on Waymo v5.9.2, IDM-Route scores 59.68% and Const-Vel 49.45% (vs. 42.79% best neural arm at 26 PF); on nuPlan, PDM-Closed scores 90.1 / 75.2 / 41.8% and IDM 75.4 / 62.3 / 31.5%. *WAM OPSD selected update 0 (byte-identical to 21.99 PF RL parent).</p>
 
 <section id="abstract" class="sub abstract">
   <h3>Abstract</h3>
-  <p>Weight-tied iterative looping trades unique parameters for repeated computation through a shared transformer core, but its real closed-loop trade-offs in autonomous driving have rarely been separated from parameter count, surrounding architectural bugs, or inference latency. We evaluate looped versus untied planning transformers across two complementary regimes: (1) <b>13,020 official nuPlan and interPlan episodes</b> built directly on Apache-2.0 planTF under exact 0-FLOP parity across 43,295 steps and three seeds, and (2) <b>102 real Waymo Open Motion Dataset (WOMD) runs</b> spanning a 75-run v1 diagnostic sweep and a controlled v4 architectural study (8,192 train / 256 dev / 1,000 cold scenes) adding seven targeted fixes: DepthLoRA per-loop specialization, learned Huginn concatenation adapters, post-coda-only supervision, 4-step ReinFlow noisy flow matching, interactive cross-agent world modeling, causal local route projection, and end-to-end compiled GSPO RL plus On-Policy Self-Distillation (OPSD, K=8&rarr;K=2). At nuPlan Iso-FLOP parity, looping saves 75% of core weights with statistical parity and 2.8&times; lower seed variance, while beating equal-parameter shallow depth by +5.16 pp on Test14-hard ([+1.79, +8.81]). On Waymo v4, fixing the seven non-looping bugs eliminates v1's 5/75 NLL explosions (0/27) and flips open-loop 10<sup>16</sup> Iso-FLOP in favor of LoopedHuginn T1 (0.5707 vs. 0.5739 with 2.25&times; fewer weights). Post-RL on 1,000 cold scenes, 32.75M Untied T3 leads single-ego safe goals (35.3% vs. 32.4% WAMSearch T1 OPSD-K2, using 2.43&times; more total training FLOPs), while OPSD (K=8&rarr;K=2) lifts 5.06M WAMSearch T1 by +16.00 pp over K=2 to sit on the non-dominated train-FLOP, inference-FLOP (1.76 vs. 8.57 GF/step), and batch-64 latency (5.44 vs. 5.57 ms) Pareto frontiers. We also document honest failure modes: Huginn K=8's +6.00 pp variable self-play gain trades off &minus;11.7 pp single-ego progress, reset-only adaptive halting trails static K=4 with a 2.4&times; split-batch latency tax, and mechanistic probes show smooth depth contraction (87&ndash;89%) rather than selective dense-scene reasoning.</p>
+  <p>Weight-tied recurrent ("looped") transformers trade unique parameters for repeated computation through a shared core, offering compelling language-modeling Iso-FLOP gains&mdash;yet their closed-loop behavior in continuous autonomous driving remains poorly understood once compute parity, serving latency, and classical baselines are strictly enforced. We present a preregistered, independently Codex-audited study spanning (1) <b>Waymo Chinchilla v5.9.2</b>, an exact <b>26.0 PFLOP (&plusmn;0.10%)</b> four-arm closed-loop benchmark on 1,000 freshly excluded, shard-disjoint WOMD scenarios (915 inferred 20s segment clusters; 967 cluster-disjoint sensitivity) pairing 32.76M Untied T3 against 8.18M pure LoopedHuginn T2, 9.99M lean LoopedWAM T2, a parameter-matched 7.86M Small Untied OPSD control, and five classical baselines with real 1,000-replay RTX 4090 folded static CUDA Graph timings; (2) <b>102 prior Waymo diagnostic/ablation runs (v1 &amp; v4)</b>; and (3) <b>13,020 official nuPlan/interPlan episodes</b> under exact 0-FLOP parity. Our v5.9.2 experiment yields four sharp, non-toyish lessons: <b>(i)</b> Training-compute parity and deployment efficiency diverge sharply&mdash;8.18M LoopedHuginn achieves <b>1.99&times; faster B1 p95</b> (0.295 vs. 0.586 ms) and <b>2.36&times; faster B64</b> inference at 4.00&times; fewer weights (FP32 LoRA-folding &le;6.8&times;10<sup>&minus;7</sup>), while both recurrent arms fail H1 superiority and &minus;2 pp noninferiority (&minus;1.23 and &minus;1.85 pp; both trail IDM-Route 59.68% and Const-Vel 49.45%). <b>(ii)</b> Deeper test-time looping actively degrades closed-loop world-model control&mdash;unrolling LoopedWAM from K=2 to K=8 spends 3.22&times; more inference FLOPs while losing <b>&minus;8.63 pp [&minus;11.56, &minus;5.85]</b> (+121 unsafe scenes). <b>(iii)</b> Open-loop IL loss anti-correlates with closed-loop driving (Huginn achieves the lowest 10 PF validation loss 1.154 while crashing to 19.34% dev driving; RL+OPSD recovers <b>+14.80 pp</b>). <b>(iv)</b> Tensor-level checkpoint forensics caught that LoopedWAM OPSD retained <b>zero student updates</b> (95/95 tensor storages byte-identical to its 21.99 PF RL parent), demonstrating why independent provenance checks are essential to prevent confounded distillation claims.</p>
+</section>
+</section>
+
+<section id="waymo-v5" class="group">
+  <h2>Waymo v5.9.2: Exact 26.0 PF Iso-FLOP, Static CUDA Graphs &amp; Codex Forensics</h2>
+
+<section id="v5-isoflop" class="sub">
+  <h3>Preregistered 26.0 PF (&plusmn;0.10%) comparison against five classical controls</h3>
+  <p><b>v5.9.2 eliminated every compute asymmetry and architectural handicap found in v4, enforcing exact end-to-end logical compute parity (25.973&ndash;25.982 PF, worst error 0.104% from 26.0 PF) across all four learned arms before any cold scenario was scored.</b> Every historical scenario from v1 and v4 (<b>1,256/1,256</b> IDs and raw SHA-256 digests) was excluded fail-closed; <code>dev (256)</code> draws strictly from validation shards <code>00000&ndash;00049</code> and <code>cold_fresh (1,000)</code> from <code>00050&ndash;00149</code> (<b>915</b> inferred 20s source-segment clusters; <b>967</b> strictly cluster-disjoint after Codex's cluster-455 closure fix). All three RL arms logged <b>0.000000 initial replay KL</b> across 103/103 update attempts, and all learned arms are paired directly against five classical controls on identical scenes.</p>
+
+  <div class="stats" role="table" aria-label="Waymo v5.9.2 exact 26 PF comparison: LoopedHuginn and LoopedWAM versus Untied T3">
+    <div class="r" role="row">
+      <div class="f" role="columnheader"></div>
+      <div role="columnheader"><svg width="34" height="4" viewBox="0 0 34 4" aria-hidden="true"><path d="M0 2H34" stroke="var(--s-ours)" stroke-width="3"/></svg>LoopedHuginn / WAM* (K2)</div>
+      <div role="columnheader"><svg width="34" height="4" viewBox="0 0 34 4" aria-hidden="true"><path d="M0 2H34" stroke="var(--s-stock)" stroke-width="3" stroke-dasharray="6 4"/></svg>Untied T3 RL (K1)</div>
+    </div>
+    <div class="r" role="row">
+      <div class="f" role="rowheader"><b>1.99&times; / 1.62&times;</b><small>faster RTX 4090 static CUDA Graph B1 p95 (H3 PASS; 2.36&times; / 2.32&times; B64)</small></div>
+      <div class="o" role="cell"><i>0.295 / 0.361 ms</i><small>8.18M / 9.99M params</small></div>
+      <div class="u" role="cell"><i>0.586 ms</i><small>32.76M params (8.57 GF)</small></div>
+    </div>
+    <div class="r" role="row">
+      <div class="f" role="rowheader"><b>&minus;1.85 / &minus;1.23 pp</b><small>cold_fresh moving safe goal vs. Untied (H1 FAIL: CIs cross 0 and &minus;2 pp)</small></div>
+      <div class="o" role="cell"><i>40.94% / 41.55%*</i><small>WAM offroad &minus;3.7 pp; H coll +5.2 pp</small></div>
+      <div class="u" role="cell"><i>42.79%</i><small>IDM 59.68% &middot; Const-Vel 49.45%</small></div>
+    </div>
+    <div class="r" role="row">
+      <div class="f" role="rowheader"><b>+3.20 / +2.70 pp</b><small>higher 16-agent self-play progress-safe rate (915-cluster CI &gt; 0)</small></div>
+      <div class="o" role="cell"><i>9.20% / 8.70%</i><small>[+1.32,+5.12] / [+0.91,+4.50]</small></div>
+      <div class="u" role="cell"><i>6.00%</i><small>Small Untied: 4.10%</small></div>
+    </div>
+  </div>
+  <p class="note">Exact realized training budgets: Untied T3 RL 25.982 PF (0.068% err), Huginn T2 OPSD 25.976 PF (0.094%), WAM T2 OPSD 25.973 PF (0.104%), Small Untied OPSD 25.981 PF (0.073%). *WAM OPSD retained update 0 (95/95 tensors byte-identical to its 21.99 PF RL parent).</p>
+
+  <figure class="dark-fig">
+    <div class="dark-frame"><img src="media/v5_isoflop_and_controls.png" alt="Waymo v5.9.2 exact 26.0 PF cold_fresh leaderboard vs 5 classical controls and paired 915-cluster H1 and safety deltas vs Untied T3 RL."></div>
+    <figcaption><b>Exact 26.0 PF (&plusmn;0.10%) cold_fresh evaluation (N = 1,000; 811 moving scenes; 915 inferred 20s segment clusters; seed 17).</b> Left: All four learned policies trail classical <code>Const-Vel</code> (49.45%) and <code>IDM-Route</code> (59.68%), confirming that 26 PF (&lt;1 IL epoch on Untied) is under-converged for absolute driving competence. Right: Paired 915-cluster deltas vs. 32.76M Untied T3 RL. Both recurrent arms miss H1 superiority and &minus;2 pp noninferiority, while both significantly improve 16-agent progress-safe self-play (+2.70 / +3.20 pp); WAM cuts offroad (&minus;3.70 pp) and departure (&minus;3.40 pp), whereas Huginn incurs a +5.20 pp collision regression.</figcaption>
+  </figure>
+
+  <details><summary>Complete Waymo v5.9.2 sealed scoreboard (all arms, depths, controls, 915-cluster &amp; 967 cluster-disjoint CIs)</summary><div class="fold">
+    <div class="tbl"><table id="t-v5-main"><caption>Sealed v5.9.2 cold_fresh evaluation (<code>pareto_v5_summary.json</code> SHA <code>bc2faab3&hellip;</code>; 10,000 paired bootstrap resamples). Red-light violation rate is omitted as an empirical claim because 0/9,448 manifest scenes contained parsed traffic lights.</caption>
+      <thead><tr><th>Policy / Arm</th><th>Params</th><th>GFLOP</th><th>C<sub>total</sub> (PF)</th><th>Mov Safe % [915-cl CI]</th><th>Leg %</th><th>Col / Off / Dep %</th><th>16-Ag SP %</th><th>B1 / B64 p95 (ms)</th></tr></thead>
+      <tbody>
+        <tr><td>Logged-Replay *(fidelity)*</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td><b>99.01</b> [98.2, 99.6]</td><td>96.2</td><td>1.4 / 0.0 / 2.4</td><td>&mdash;</td><td>&mdash;</td></tr>
+        <tr><td>IK-Expert *(fidelity)*</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td><b>98.89</b> [98.1, 99.6]</td><td>96.1</td><td>1.4 / 0.0 / 2.4</td><td>&mdash;</td><td>&mdash;</td></tr>
+        <tr><td>IDM-Route *(classical)*</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td><b>59.68</b> [56.2, 63.1]</td><td>53.3</td><td>8.6 / 15.5 / 8.7</td><td>&mdash;</td><td>&mdash;</td></tr>
+        <tr><td>Const-Vel *(pure-pursuit)*</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td><b>49.45</b> [46.0, 52.9]</td><td>54.3</td><td>16.7 / 4.6 / 3.3</td><td>&mdash;</td><td>&mdash;</td></tr>
+        <tr class="first"><td>Untied T3 RL (K1, ref)</td><td>32.76M</td><td>8.565</td><td>25.98</td><td><b>42.79</b> [39.3, 46.2]</td><td>50.2</td><td>12.3 / 13.5 / 10.6</td><td>6.0</td><td>0.586 / 6.278</td></tr>
+        <tr><td>Untied T3 IL (K1)</td><td>32.76M</td><td>8.565</td><td>10.00</td><td>41.18 [37.7, 44.6]</td><td>47.8</td><td>14.2 / 15.5 / 13.1</td><td>4.7</td><td>0.607 / 6.284</td></tr>
+        <tr class="first"><td>LoopedWAM T2 OPSD* (K2)</td><td>9.99M</td><td>3.165</td><td>25.97*</td><td>41.55 [38.1, 45.1]</td><td>49.7</td><td><b>11.7 / 9.8</b> / 7.2</td><td>8.7</td><td>0.361 / 2.707</td></tr>
+        <tr><td>LoopedWAM T2 RL (K2 / K4 / K8)</td><td>9.99M</td><td>3.2 / 5.5 / 10.2</td><td>21.99</td><td>41.55 / 41.18 / <b>32.92</b></td><td>49.7 / 49.5 / 42.1</td><td>11.7&rarr;14.4 / 9.8&rarr;14.8</td><td>8.7 / 7.6 / 5.7</td><td>0.344 / 0.623 / 1.227</td></tr>
+        <tr class="first"><td>LoopedHuginn T2 OPSD (K2)</td><td>8.18M</td><td>2.988</td><td>25.98</td><td>40.94 [37.5, 44.4]</td><td>47.4</td><td>17.5 / 11.6 / <b>5.8</b></td><td><b>9.2</b></td><td><b>0.295 / 2.655</b></td></tr>
+        <tr><td>LoopedHuginn T2 RL (K2 / K4 / K8)</td><td>8.18M</td><td>3.0 / 5.0 / 9.0</td><td>21.99</td><td>38.22 / 38.35 / 37.48</td><td>45.5 / 46.0 / 45.3</td><td>15.3&rarr;15.3 / 16.7&rarr;15.4</td><td>6.4 / 8.6 / 7.9</td><td>0.278 / 0.439 / 0.804</td></tr>
+        <tr><td>LoopedHuginn T2 IL (K2 / K4 / K8)</td><td>8.18M</td><td>3.0 / 5.0 / 9.0</td><td>10.00</td><td>26.14 / 35.02 / 33.54</td><td>35.9 / 43.5 / 42.8</td><td>16.1&rarr;14.6 / 26.0&rarr;18.7</td><td>3.3 / 6.7 / 6.4</td><td>0.295 / 0.463 / 0.850</td></tr>
+        <tr><td>Small Untied T1&times;7 OPSD (K1)</td><td>7.86M</td><td>2.117</td><td>25.98</td><td>29.47 [26.2, 32.7]</td><td>39.5</td><td>16.1 / 17.7 / 8.5</td><td>4.1</td><td>0.335 / <b>1.830</b></td></tr>
+        <tr><td>Always-Stop *(sanity control)*</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>0.00 [0.0, 0.0]</td><td>17.0</td><td>8.4 / 0.0 / 1.1</td><td>&mdash;</td><td>&mdash;</td></tr>
+      </tbody></table></div>
+    <p><b>Corrected 967-scene cluster-disjoint sensitivity (excluding complete dev-overlapping segment cluster 455; 782 moving, 883 clusters):</b> Huginn vs. Untied &minus;1.66 pp [&minus;6.00, +2.62] (FAIL); WAM vs. Untied &minus;1.28 pp [&minus;5.31, +2.75] (FAIL); Huginn vs. Small Untied +11.51 pp [+7.95, +15.05] (pipeline PASS, causal isolation FAIL); WAM vs. Small Untied +11.89 pp [+8.24, +15.55] (pipeline PASS, causal isolation FAIL). Unsealed worker-log diagnostic for incomplete WAM IL: K2 40.94%, K4 41.55% (interrupted during K8).</p>
+  </div></details>
+</section>
+
+<section id="v5-mechanisms" class="sub">
+  <h3>Why K = 8 loops degraded &amp; why tensor-level forensics caught zero-update OPSD</h3>
+  <p><b>Two negative mechanistic findings are arguably the most valuable scientific outcomes of v5.9.2.</b> First, test-time depth scaling did <em>not</em> mirror LLM reasoning curves: unrolling <code>LoopedWAM T2</code> from K=2 to K=8 tripled inference FLOPs (3.16&rarr;10.19 GF) while cutting closed-loop driving success by <b>&minus;8.63 pp [&minus;11.56, &minus;5.85]</b> (337&rarr;267 safe moving goals, adding <b>+121 unsafe moving failures</b>). Receipts point to three structural suspects: K4-biased checkpoint selection, lower K8 RL allocation (8 vs. 16 updates), and seven repeated intermediate predicted-world feedback injections at K=8 compounding closed-loop shift.</p>
+  <p><b>Second, open-loop IL loss anti-correlated sharply with closed-loop driving&mdash;and checkpoint forensics exposed a silent zero-update OPSD trap.</b> At 10 PF IL, <code>LoopedHuginn T2</code> achieved the lowest open-loop loss across all arms (<b>1.1541</b> vs. Untied <b>1.2503</b>) at step 1,058, yet its dev driving had collapsed to <b>19.34%</b>. Closed-loop RL+OPSD lifted the dev-selected K2 policy by <b>+14.80 pp [+11.19, +18.55]</b> (26.14%&rarr;40.94%, 82% from RL and +2.71 pp [&minus;0.38, +5.83] inconclusive from OPSD). On <code>LoopedWAM</code>, independent tensor inspection proved <b>all 95/95 tensor storages in <code>opsd.pt</code> are byte-identical to its 21.99 PF RL parent</b> (update 0 restored after K8 failed its dev teacher gate and OPSD fell to 2.83%&ndash;20.75% dev)&mdash;showing how pipeline-level H2 comparisons (+12.08 pp vs. fresh-init Small Untied OPSD) can masquerade as distillation wins without tensor-level verification.</p>
+
+  <figure class="dark-fig">
+    <div class="dark-frame"><img src="media/v5_depth_collapse_and_opsd.png" alt="Waymo v5.9.2 mechanistic findings: Panel A shows WAM K2 to K8 -8.63 pp closed-loop collapse; Panel B shows Huginn +14.80 pp IL-to-RL/OPSD recovery vs WAM 95/95 byte-identical update-0 OPSD forensic catch."></div>
+    <figcaption>Left: Closed-loop moving safe goal % across executed loop depths K&isin;{2, 4, 8}. LoopedWAM collapses &minus;8.63 pp at K=8 (+121 unsafe scenes) while LoopedHuginn is flat-to-negative. Right: Stage progression from 10 PF IL &rarr; RL &rarr; OPSD, illustrating the open-loop loss vs. closed-loop survival divergence on Huginn and Codex's zero-update OPSD catch on WAM.</figcaption>
+  </figure>
+</section>
+
+<section id="v5-serving" class="sub">
+  <h3>Verified RTX 4090 static CUDA Graph serving Pareto (H3 PASS) &amp; Codex audit summary</h3>
+  <p><b>H3 passes cleanly under identical serving engineering across all four arms.</b> Folding DepthLoRA into single GEMMs (<code>fold_for_inference</code>, algebraically verified in IEEE-754 FP32 with TF32 disabled to <b>3.28&times;10<sup>&minus;7</sup>&ndash;6.82&times;10<sup>&minus;7</sup></b> max diff) and capturing static <code>torch.cuda.CUDAGraph</code> replays (100 warmups, 1,000 CUDA-event-timed iterations on RTX 4090) yields <b>1.986&times; faster B1 p95</b> (0.295 vs. 0.586 ms) and <b>2.364&times; faster B64 p95</b> (2.655 vs. 6.278 ms) for 8.18M LoopedHuginn T2, and <b>1.620&times; B1 / 2.319&times; B64</b> for 9.99M LoopedWAM T2. Full disclosures: B1 BF16 graph max diff is &le;0.0070 across 14/14 measurements, whereas 13/14 B64 BF16 max diffs reach 0.0082&ndash;0.0157 (within the patched 0.025 max / 0.0075 p95 guard; full 80-step closed-loop CUDA Graph behavioral equivalence remains to be checked).</p>
+
+  <figure class="dark-fig">
+    <div class="dark-frame"><img src="media/v5_serving_pareto_and_roofline.png" alt="Waymo v5.9.2 RTX 4090 static CUDA Graph Pareto frontier (B1 p95 latency vs cold moving safe goal) and B1/B64 speedup & parameter compression chart."></div>
+    <figcaption>Left: Measured RTX 4090 folded static CUDA Graph B1 p95 latency vs. cold-fresh moving safe goal % (marker area proportional to parameter count). K=2 recurrent models define the fast edge of the 26 PF Pareto front while K=4/K=8 trails drift right and down. Right: Exact B1 speedup, B64 speedup, and parameter compression relative to 32.76M Untied T3 RL (1,000 timed replays).</figcaption>
+  </figure>
+
+  <details open><summary>Independent Stateless Read-Only Codex Forensic Audit Scorecard (gpt-6.3-astra, session 01a2d5b4)</summary><div class="fold">
+    <div class="tbl"><table id="t-v5-codex" class="words"><caption>Complete Non-Self-Grading forensic audit across all 45 run artifacts (20/20 canonical digests verified; zero files modified).</caption>
+      <thead><tr><th>Audit Dimension</th><th>Verdict</th><th>Decisive Evidence &amp; Disclosure</th></tr></thead>
+      <tbody>
+        <tr class="first"><td>Exact 26 PF Parity &amp; RL Identity KL</td><td><b>PASS</b></td><td>25.973&ndash;25.982 PF (&le;0.104% err); 103/103 RL attempts at 0.0 initial KL; 6/6 clean rollbacks</td></tr>
+        <tr class="first"><td>H3 Static CUDA Graph Serving Speed</td><td><b>PASS</b></td><td>1.986&times; / 1.620&times; B1 p95; 2.364&times; / 2.319&times; B64 p95; FP32 LoRA-fold &le;6.82&times;10<sup>&minus;7</sup></td></tr>
+        <tr><td>H1 Driving Superiority &amp; Noninferiority</td><td><b>FAIL</b></td><td>WAM &minus;1.23 pp [&minus;5.21, +2.85]; Huginn &minus;1.85 pp [&minus;6.02, +2.40] (+5.20 pp collisions)</td></tr>
+        <tr><td>Classical Driving Competence</td><td><b>FAIL</b></td><td>Best learned arm (42.79%) trails Const-Vel (49.45%) by &minus;6.66 pp &amp; IDM (59.68%) by &minus;16.89 pp</td></tr>
+        <tr><td>H2 Causal Recurrence / WAM OPSD</td><td><b>FAIL</b></td><td>Pipeline margin +11.5/+12.1 pp PASS, but WAM retained 0 OPSD updates (95/95 tensors identical) &amp; Small Untied started from random init</td></tr>
+        <tr><td>Traffic-Light Safety Coverage</td><td><b>FAIL</b></td><td>0/9,448 manifest scenes contained parsed traffic lights (<code>red=0.00%</code> is vacuous)</td></tr>
+        <tr><td>Provenance &amp; Data Hygiene Flags</td><td><b>DISCLOSED</b></td><td>8/9 ckpts sealed (WAM IL timed out at K8); 13/14 B64 graph diffs 0.0082&ndash;0.0157 (&lt;0.025); cluster 455 transitive overlap (968&rarr;967, verdicts identical); orig training ZIP overwritten on eval repack</td></tr>
+        <tr><td>ICML / ICWM Spotlight Readiness</td><td><b>FAIL (Today)</b></td><td>Single seed (17), failed H1, &lt;IDM/Const-Vel, no Waymax/nuPlan/CARLA v5.9.2 replication yet</td></tr>
+      </tbody></table></div>
+  </div></details>
 </section>
 </section>
 
 <section id="waymo-v4" class="group">
-  <h2>Waymo v4: Architectural Fixes, RL, OPSD &amp; Cold Pareto</h2>
+  <h2>Waymo v4 (Prior Study): 7-Bug Autopsy, Unmatched-FLOP RL &amp; OPSD</h2>
 
 <section id="v4-ablation" class="sub">
   <h3>Seven-bug architectural autopsy (v1 &rarr; v4) &amp; open-loop Iso-FLOP</h3>
@@ -1039,7 +1137,8 @@ td small{display:block;font-size:13.5px;line-height:1.3;color:var(--muted)}
 <section id="findings" class="sub">
   <h3>What the data supports</h3>
   <ul class="news">
-    <li><b>Looping clearly wins under equal parameters.</b> At 5.65M weights (256d), four loops beat shallow depth by +5.16 pp on Test14-hard ([+1.79, +8.81]); at 1.43M weights (128d), four loops beat shallow depth by +8.70 pp on Test14-random ([+4.02, +13.38]).</li>
+    <li><b>Waymo v5.9.2 exact 26.0 PF (&plusmn;0.10%) Iso-FLOP verdict:</b> Weight-tied looping wins decisively on measured RTX 4090 static CUDA Graph serving latency (<b>1.99&times; B1 / 2.36&times; B64</b> at 4.00&times; fewer weights for LoopedHuginn; <b>1.62&times; / 2.32&times;</b> for LoopedWAM), while failing H1 superiority and &minus;2 pp noninferiority (&minus;1.85 / &minus;1.23 pp; all 4 learned 26 PF arms trail Const-Vel 49.45% and IDM-Route 59.68%). Unrolling LoopedWAM K=2&rarr;K=8 degrades closed-loop driving by <b>&minus;8.63 pp</b> (+121 unsafe scenes), and tensor-level forensics caught that WAM OPSD retained <b>0 updates</b> (95/95 tensors byte-identical to its 21.99 PF RL parent).</li>
+    <li><b>Looping clearly wins under equal parameters on nuPlan.</b> At 5.65M weights (256d), four loops beat shallow depth by +5.16 pp on Test14-hard ([+1.79, +8.81]); at 1.43M weights (128d), four loops beat shallow depth by +8.70 pp on Test14-random ([+4.02, +13.38]).</li>
     <li><b>At exact Iso-FLOP parity, looping buys 75% core compression and tighter seed variance, not a proven accuracy win.</b> Across three seeds on all three suites, Tied-Fixed K=4 tracks Untied-IsoFLOP within nominal 95% CIs while reducing Test14-hard seed SD by 2.8&times;.</li>
     <li><b>Naive deeper iteration and variance-based routing do not automatically scale.</b> Running trained depth K=8 drops accuracy by 4.1 pp on both nuPlan suites, and decoder-variance routing leaves 84&ndash;90% of decisions at K=4 without transferring to Test14-hard.</li>
     <li><b>Waymo v4 (8,192 / 256 / 1,000 cold WOMD, 7 architectural fixes + GSPO RL + OPSD):</b> Removing seven surrounding non-looping bugs eliminates v1's 5/75 NLL explosions (<b>0/27</b>) and flips open-loop 10<sup>16</sup> Iso-FLOP to LoopedHuginn T1 (0.5707 vs. 0.5739, &minus;55.6% weights). Post-RL on 1,000 cold scenes, 32.75M Untied T3 still leads single-ego safe goals (<b>35.3%</b> vs. 32.4% WAMSearch OPSD-K2, using 2.43&times; more total FLOPs), while <b>OPSD (K=8&rarr;K=2)</b> lifts 5.06M WAMSearch T1 by <b>+16.00 pp</b> over K=2 to sit on the non-dominated train-FLOP, inference-FLOP (1.76 vs. 8.57 GF/step), and B64-latency (5.44 vs. 5.57 ms) Pareto frontiers. Offline OPSD dominates reset-only adaptive halting on both accuracy (+11.3 pp) and B64 latency (3.8&times; faster).</li>
@@ -1102,7 +1201,17 @@ Waymo v4 Stage-2 Envelope / Frontier Winners     : 12c5ae506ff4... / 5b0e4fda5ac
 Waymo v4 Stage-3 RL Checkpoints (U / H / W)      : 6f9857d3e256... / ba0d9db5cfc5... / b526be04601d...
 Waymo v4 Stage-3.5 OPSD Checkpoints (H / W)      : 6df1815b1ab1... / 80a2c5dde09d...
 Waymo v4 Stage-4 1,000-Cold Pareto (Post-RL/OPSD): 6f715e9207edf5dadbcd0933d0b3ab97cbb2f27cfeb5c5b1008d21f03438abcf
-Waymo v4 Stage-4 1,000-Cold Pre-RL Baseline      : b21b5c0a5eda4d134f178562b9577b5f2145dd7bc50e7496052709d653359293</pre>
+Waymo v4 Stage-4 1,000-Cold Pre-RL Baseline      : b21b5c0a5eda4d134f178562b9577b5f2145dd7bc50e7496052709d653359293
+Waymo v5.9.2 Audit Scope (Codex 01a2d5b4)        : 20/20 canonical JSON digests, 6/6 local ckpts hashed, 103/103 RL steps
+                                                   at 0.0 init KL, 25.973-25.982 PF (&lt;=0.104% err), 1,256/1,256 excl, 0 overlap
+Waymo v5.9.2 Train / Eval Code SHA-256           : 2fd09b34257b... / 31756166ba02... (orig training ZIP overwritten on eval repack)
+Waymo v5.9.2 Split Manifest (8192/256/1000)      : 4a9ca08ca5d640e8ebe6f02f44a91934313a5a9cd6aa336c78d443a5b53f05d0
+Waymo v5.9.2 Historical Exclusions (1,256)       : a91a634d55e30056e5c1950976768d765d601418fb4683f07a2661b5ba7c5e8a
+Waymo v5.9.2 Preregistration + Amendment         : 8e8835193af1b47281ec507bc65ba58f15ce6eeab2a51ae394aebb39374d59f4
+Waymo v5.9.2 RL Checkpoints (U / H / W)          : ac500c7d0b7b... / 92c2c195d969... / a2cd0bbe3043...
+Waymo v5.9.2 OPSD Checkpoints (H / W* / Sm-U)    : b49bf948bede... / 140a9f4ca0a6... (95/95=RL) / 9bd3bd8880ad...
+Waymo v5.9.2 Sealed Pareto Summary               : bc2faab35bc4121a9938897a8f55928254b199dedb19acdda992ddbdcb545b4b
+Waymo v5.9.2 Clustered Analysis &amp; Segment Audit  : 728f0a11ed97... / e17c297583c8... (915 seg clusters, 967 cluster-disjoint)</pre>
   </div></details>
 </section>
 
